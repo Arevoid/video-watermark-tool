@@ -274,11 +274,30 @@ async fn watermark_image(path: PathBuf) -> Result<String, String> {
     }).await.map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+fn open_export_folder(path: PathBuf) -> Result<(), String> {
+    if !path.is_absolute() || !path.is_dir() {
+        return Err(format!("目录不存在或不可访问：{}", path.display()));
+    }
+    let manager = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(manager)
+        .arg(path)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
-        .invoke_handler(tauri::generate_handler![scan_videos, watermark_image, video_size, export_video, save_presets])
+        .invoke_handler(tauri::generate_handler![scan_videos, watermark_image, video_size, export_video, save_presets, open_export_folder])
         .run(tauri::generate_context!())
         .expect("启动映印失败");
 }

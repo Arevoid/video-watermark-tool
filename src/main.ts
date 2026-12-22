@@ -4,7 +4,7 @@ import {convertFileSrc,invoke,isTauri} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
 import {getCurrentWebview} from '@tauri-apps/api/webview'
 import {open,save} from '@tauri-apps/plugin-dialog'
-import {join} from '@tauri-apps/api/path'
+import {dirname,join} from '@tauri-apps/api/path'
 import {createMark,copyMark,layers,coordinate,exportLayers,type Mark} from './watermark'
 
 const el=(id:string)=>document.getElementById(id)!
@@ -600,6 +600,15 @@ async function metadata(url:string){
     return {w,h,duration}
   }finally{probe.removeAttribute('src');probe.load()}
 }
+const exportDirKey='yingyin.lastExportDir'
+let lastExportDir=''
+try{lastExportDir=localStorage.getItem(exportDirKey) || ''}catch{}
+el('openExport').onclick=async()=>{
+  if(!desktop)return status('请在 Tauri 桌面版中打开导出文件夹')
+  if(!lastExportDir)return status('暂无导出记录，请先导出视频')
+  try{await invoke('open_export_folder',{path:lastExportDir})}
+  catch(e){report('无法打开导出文件夹 · '+String(e))}
+}
 async function run(batch:boolean){
   if(!desktop)return status('请在 Tauri 桌面版中导出')
   if(busy)return
@@ -644,6 +653,10 @@ async function run(batch:boolean){
           state(i,codec+' · '+pct+'%')
         })
         await invoke('export_video',{input:clip.path,output,overlays,batch,masks,subtitle,quality,rate})
+        try{
+          lastExportDir=batch?dest:await dirname(output)
+          localStorage.setItem(exportDirKey,lastExportDir)
+        }catch(e){console.warn('无法记录导出目录',e)}
         state(i,'完成 100%')
       }catch(e){failed++;state(i,'失败 · '+String(e));if(!batch)report(e)}
       finally{off?.();progress.value=++done*100/jobs.length}
