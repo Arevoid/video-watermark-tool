@@ -5,7 +5,7 @@ import {listen} from '@tauri-apps/api/event'
 import {getCurrentWebview} from '@tauri-apps/api/webview'
 import {getCurrentWindow,UserAttentionType} from '@tauri-apps/api/window'
 import {open,save,confirm as askConfirm} from '@tauri-apps/plugin-dialog'
-import {dirname,join} from '@tauri-apps/api/path'
+import {join} from '@tauri-apps/api/path'
 import {createMark,copyMark,layers,coordinate,exportLayers,type Mark} from './watermark'
 
 const el=(id:string)=>document.getElementById(id)!
@@ -666,11 +666,20 @@ async function run(batch:boolean){
   panels.forEach(p=>p.inert=true)
   update()
   const jobs=batch?clips.map((_,i)=>i):[selected]
-  const name=(i:number)=>clips[i].name.replace(/\.[^.]+$/,'_水印.mp4')
+  const names=jobs.map(i=>clips[i].name.replace(/\.[^.]+$/,'')+'.mp4')
   let done=0,failed=0
   try{
-    const dest=batch?await open({directory:true,multiple:false}):await save({defaultPath:name(selected),filters:[{name:'MP4',extensions:['mp4']}]})
-    if(!dest)return
+    let dest:string,outputs:string[]
+    while(true){
+      const folder=await open({directory:true,multiple:false,title:'选择导出目录（保留原文件名）'})
+      if(!folder)return
+      dest=folder
+      outputs=await Promise.all(names.map(name=>join(folder,name)))
+      const conflict=await invoke<string|null>('export_conflict',{outputs})
+      if(!conflict)break
+      if(!await askConfirm('目标文件已存在，为防止覆盖，请选择其他导出目录。\\n'+conflict,
+        {okLabel:'重新选择',cancelLabel:'取消'}))return
+    }
     jobs.forEach(i=>state(i,'排队中'))
     progress.hidden=false
     progress.value=0
@@ -680,7 +689,7 @@ async function run(batch:boolean){
       try{
         state(i,'准备中')
         status('正在导出 '+(done+1)+' / '+jobs.length)
-        const output=batch?await join(dest,(i+1)+'_'+name(i)):dest
+        const output=outputs[done]
         const {w,h,duration}=await metadata(clip.url)
         const job=clip.project
         const overlays=exportLayers(job.marks,w,h)
@@ -702,9 +711,9 @@ async function run(batch:boolean){
           progress.value=(done*100+pct)/jobs.length
           state(i,codec+' · '+pct+'%')
         })
-        await invoke('export_video',{input:clip.path,output,overlays,batch,masks,subtitle,quality,rate})
+        await invoke('export_video',{input:clip.path,output,overlays,masks,subtitle,quality,rate})
         try{
-          lastExportDir=batch?dest:await dirname(output)
+          lastExportDir=dest
           localStorage.setItem(exportDirKey,lastExportDir)
         }catch(e){console.warn('无法记录导出目录',e)}
         state(i,'完成 100%')
@@ -713,7 +722,7 @@ async function run(batch:boolean){
     }
     try{notifyCompletion()}catch(e){console.warn(e)}
     if(batch)status('成功 '+(done-failed)+'，失败 '+failed+' · '+dest)
-    else if(!failed)status('导出完成 100%　'+dest)
+    else if(!failed)status('导出完成 100%　'+outputs[0])
   }catch(e){report(e)}
   finally{
     progress.hidden=true

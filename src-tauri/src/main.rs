@@ -74,7 +74,17 @@ fn save_presets(path: PathBuf, data: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn export_video(app: tauri::AppHandle, input: PathBuf, output: PathBuf, overlays: Vec<Overlay>, batch: bool,
+fn export_conflict(outputs: Vec<PathBuf>) -> Result<Option<PathBuf>, String> {
+    for path in outputs {
+        if path.try_exists().map_err(|e| e.to_string())? {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
+}
+
+#[tauri::command]
+async fn export_video(app: tauri::AppHandle, input: PathBuf, output: PathBuf, overlays: Vec<Overlay>,
     masks: Vec<Mask>, subtitle: Option<Subtitle>, quality: String, rate: u32)
     -> Result<(), String>
 {
@@ -83,15 +93,12 @@ async fn export_video(app: tauri::AppHandle, input: PathBuf, output: PathBuf, ov
     {
         return Err("请选择有效的视频和 MP4 输出路径".into());
     }
-    if output.exists() && fs::canonicalize(&input).ok() == fs::canonicalize(&output).ok() {
-        return Err("不能覆盖原视频".into());
+    if output.try_exists().map_err(|e| e.to_string())? {
+        return Err("目标文件已存在，请选择其他导出目录".into());
     }
     // Encode beside the destination so a failed attempt leaves existing files intact.
     let dir = tempfile::tempdir_in(output.parent().ok_or("输出目录无效")?)
         .map_err(|e| e.to_string())?;
-    if batch && output.exists() {
-        return Err("输出文件已存在".into());
-    }
     let result = tempfile::Builder::new().suffix(".mp4").tempfile_in(dir.path())
         .map_err(|e| e.to_string())?.into_temp_path();
     let mut images = Vec::new();
@@ -211,10 +218,7 @@ async fn export_video(app: tauri::AppHandle, input: PathBuf, output: PathBuf, ov
                 CommandEvent::Error(message) => error = message,
                 CommandEvent::Terminated(exit) => {
                     if exit.code == Some(0) {
-                        if batch {
-                            return result.persist_noclobber(&output).map_err(|e| e.to_string());
-                        }
-                        return result.persist(&output).map_err(|e| e.to_string());
+                        return result.persist_noclobber(&output).map_err(|e| e.to_string());
                     }
                     break;
                 }
@@ -322,7 +326,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
-        .invoke_handler(tauri::generate_handler![find_subtitle, scan_videos, watermark_image, video_size, export_video, save_presets, open_export_folder])
+        .invoke_handler(tauri::generate_handler![find_subtitle, scan_videos, watermark_image, video_size, export_conflict, export_video, save_presets, open_export_folder])
         .run(tauri::generate_context!())
         .expect("启动映印失败");
 }
