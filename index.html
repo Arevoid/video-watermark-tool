@@ -24,47 +24,40 @@
 <div class="tabs" id="pages"><button class="active">加水印</button><button>去水印</button><button>字幕</button></div>
 <button hidden id="warning" title="关闭提示"></button>
 <section id="addPage">
-<div id="layers"></div>
+<h3>水印列表</h3><div id="layers"></div>
 <div class="pair"><button id="newImage">＋ 图片</button><button id="new">＋ 文字</button></div>
 <div id="editor">
-<div id="modes" class="tabs"></div>
-<label hidden><select id="mode"><option value="static">静态 · 可拖动</option><option value="horizontal">横向滚动</option><option value="vertical">纵向滚动</option><option value="diagonal">斜向滚动</option><option value="bounce">边框弹跳</option></select></label><div id="motion" class="pair" hidden><input title="速度（像素/秒）" type="range" id="speed" min="1" max="10000"><input type="number" title="速度（像素/秒）" id="velocity" min="1" max="10000"><span>px/s</span><select title="方向" id="direction"></select></div>
-
-<div class="pair"><div id="anchors"></div><div class="sliders"><label>大小 <output id="zoomValue">100%</output><input type="range" min="5" max="300" value="100" id="zoom"></label><label>透明度 <output id="alphaValue">20%</output><input type="range" value="20" id="alpha"></label></div></div>
-<div class="pair"><label>X %<input id="x" type="number" min="0" max="100" step="any"></label><label>Y %<input id="y" type="number" min="0" max="100" step="any"></label></div>
-
-<div class="pair"><button title="转为文字" id="textTab">T</button><button title="转为图片" id="imageTab">▧</button>
-<div id="textBox"><input aria-label="水印内容" id="content" placeholder="水印内容"></div>
+<h3>运动</h3><div id="modes"></div>
+<label hidden><select id="mode"><option value="static">静态 · 可拖动</option><option value="horizontal">横向滚动</option><option value="vertical">纵向滚动</option><option value="diagonal">斜向滚动</option><option value="bounce">边框弹跳</option></select></label><div id="motion" class="pair"><span>速度</span><input title="速度（像素/秒）" type="range" id="speed" min="1" max="10000"><input type="number" title="速度（像素/秒）" id="velocity" min="1" max="10000"><select title="方向" id="direction"></select></div>
+<h3>位置 · 大小</h3><div class="pair"><div id="anchors"></div><div class="sliders"><label>大小 <output id="zoomValue">100%</output><input type="range" min="5" max="300" value="100" id="zoom"></label><label>透明度 <output id="alphaValue">20%</output><input type="range" value="20" id="alpha"></label></div></div>
 <div id="imageBox" hidden><button id="pick">选择水印图片</button><input hidden type="file" accept="image/png,image/jpeg,image/webp" id="picture"></div>
-</div>
-<div id="typeStyle">
+<div id="typeStyle"><h3>文字样式</h3>
 <div class="format"><select title="字体" id="font"><option value="Microsoft YaHei">微软雅黑</option><option value="SimSun">宋体</option><option value="SimHei">黑体</option><option>Arial</option><option>Georgia</option></select><input title="字号" type="number" min="1" max="999" id="size"><input title="文字颜色" type="color" id="color">
 <button title="粗体" id="bold">B</button><button title="斜体" id="italic">I</button><button title="下划线" id="underline">U</button></div>
-<div class="pair"><span>描边 px</span><input aria-label="描边宽度" id="border" type="number" min="0" max="50"><input aria-label="描边颜色" id="ink" type="color"></div></div>
-<div class="pair"><span>显示时段</span><button id="all">全程</button><button id="partial" title="在进度条上方拖选">指定时段</button><button class="icon" title="新增时段" id="range">＋</button></div>
-<small hidden id="hint">在进度条上方拖选时段</small><div id="ranges"></div></div></section>
-<section id="removePage" hidden><button id="box">＋ 在画面上框选</button>
+</div><details><summary>高级</summary><div class="pair" id="outlineRow"><span>描边 px</span><input aria-label="描边宽度" id="border" type="number" min="0" max="50"><input aria-label="描边颜色" id="ink" type="color"></div><div class="pair"><label>X %<input id="x" type="number" min="0" max="100" step="any"></label><label>Y %<input id="y" type="number" min="0" max="100" step="any"></label></div></details>
+<h3>显示时段</h3><div class="pair"><button id="all">全程</button><button id="partial" title="在进度条上方拖选">指定时段</button></div>
+<small id="hint">选择指定时段后，在进度条上方拖选</small><div id="ranges"></div></div></section>
+<section id="removePage" hidden><h3>遮盖区域</h3><button id="box">＋ 在画面上框选</button>
 <select id="regions"></select><div id="region">
-<div class="pair"><select id="effect"><option value="blur">模糊</option><option value="pixel">像素化</option><option value="solid">纯色块</option></select><input type="color" id="fill"></div>
-<small>进度条拖选时段 · 留空全程</small><div id="times"></div>
+<h3>遮盖效果</h3><div class="pair"><select id="effect"><option value="blur">模糊</option><option value="pixel">像素化</option><option value="solid">纯色块</option></select><input type="color" id="fill"></div>
+<h3>显示时段</h3><small>进度条拖选时段 · 留空全程</small><div id="times"></div>
 <div class="pair"><button id="interval" title="添加时段">＋ ◷</button><button id="erase" title="删除区域">🗑</button></div></div></section>
-<section id="subPage" hidden><div class="pair"><input hidden type="file" accept=".ass,.srt" id="subfile"><button id="subpick">导入 SRT / ASS</button><button class="icon" title="移除字幕" id="clearSub">×</button></div>
+<section id="subPage" hidden><h3>字幕文件</h3><div class="pair"><input hidden type="file" accept=".ass,.srt" id="subfile"><button id="subpick">导入 SRT / ASS</button><button class="icon" title="移除字幕" id="clearSub">×</button></div>
 <label id="original"><input type="checkbox" id="keep"> 保留 ASS 原样式（预览仅示意）</label>
-<fieldset id="style">
+<fieldset id="style"><h3>字幕样式</h3>
 <label>字体<select id="family"></select></label>
 <div class="pair"><label>字号<input type="number" min="1" max="500" id="fontsize"></label><label>颜色<input type="color" id="primary"></label></div>
 <div class="pair"><label>描边宽度<input type="number" min="0" max="50" id="outline"></label><label>描边颜色<input type="color" id="stroke"></label></div>
 <div class="pair"><label>位置<select id="align"><option value="2">底部</option><option value="5">居中</option><option value="8">顶部</option></select></label><label>上下边距<input type="number" min="0" max="900" id="margin"></label></div></fieldset></section>
-<div id="bottom"><div class="pair">
+<div id="bottom"><div class="presetHead"><h3>预设</h3><details><summary>高级</summary><div class="pair"><button title="导入 JSON" id="importPreset">导入 JSON</button><button title="导出全部" id="exportPreset">导出 JSON</button></div></details></div><div class="pair">
 <select hidden id="kind"><option value="marks">水印组合</option><option value="style">字幕样式</option></select>
 <select title="预设" id="presets"></select>
-<button class="icon" title="载入预设" id="loadPreset">↵</button>
 <button class="icon" title="保存预设" id="saveAs">💾︎</button>
 <button class="icon" title="删除预设" id="deletePreset">🗑︎</button>
-<button class="icon" title="导入 JSON" id="importPreset">⤓</button><button class="icon" title="导出全部" id="exportPreset">⤒</button></div>
+</div>
 <input hidden type="file" id="json" accept=".json">
 <div hidden class="pair" id="naming"><input id="title" placeholder="预设名称"><button id="savePreset">保存同名覆盖</button></div>
-<label title="关闭即清除该视频的独立设置"><input type="checkbox" id="local" disabled> 仅此视频独立编辑</label></div>
+<label title="关闭即清除该视频的独立设置">仅此视频独立编辑<input type="checkbox" id="local" disabled></label></div>
 </aside>
 <div hidden id="drop">松开导入视频或文件夹</div>
 <footer><small>MP4 · 原分辨率 / 帧率<br><span id="bitrate">源码率 —</span></small><select id="quality"><option value="high">高质量 ≈ 接近原文件体积</option><option selected value="balanced">均衡 · 体积明显变小，画质损失小</option><option value="fast">快速 · 最快，体积最小</option><option value="custom">自定义码率</option></select><label hidden id="rateBox"><input type="number" min="1" max="500000" id="rate" value="8000"> kbps</label><span id="status" role="status"></span><progress hidden max="100"></progress><button id="batch" disabled>批量导出</button><button id="export" disabled>导出 MP4</button></footer>

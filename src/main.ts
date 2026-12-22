@@ -253,7 +253,7 @@ for(const k of decorations)el(k).onclick=()=>{
 '左上 中上 右上 左中 居中 右中 左下 中下 右下'.split(' ').forEach((name,i)=>{
   const btn=document.createElement('button')
   btn.title=name
-  btn.textContent='↖↑↗←•→↙↓↘'[i]
+  btn.setAttribute('aria-label',name)
   btn.onclick=()=>{
     if(!ready)return status('请先加载视频')
     const {width,height}=canvas
@@ -265,12 +265,13 @@ for(const k of decorations)el(k).onclick=()=>{
     }
     mark.x=align(width-tile.width,i%3)/width
     mark.y=align(height-tile.height,Math.floor(i/3))/height
-    positionFields()
+    positionFields(i)
     draw()
   }
   el('anchors').append(btn)
 })
-function positionFields(){
+function positionFields(selected=-1){
+  Array.from(el('anchors').children).forEach((b,i)=>b.classList.toggle('active',i===selected))
   for(const k of ['x','y'] as const)input(k).value=String(+(mark[k]*100).toFixed(3))
 }
 Array.from(el('mode').children).forEach((option,i)=>{
@@ -288,8 +289,9 @@ function directions(){
   input('velocity').value=String(mark.speed)
   Array.from(el('modes').children).forEach((b,i)=>b.classList.toggle('active',(el('mode').children[i] as HTMLOptionElement).value===mark.mode))
   const mode=mark.mode
-  el('anchors').hidden=mode!=='static'
-  el('motion').hidden=mode==='static'
+  for(const b of el('anchors').querySelectorAll('button'))b.disabled=mode!=='static'
+  input('speed').disabled=input('velocity').disabled=mode==='static'
+  input('direction').hidden=mode==='static'
   if(mode==='static')return
   const options=mode==='horizontal'?['向右','向左']:mode==='vertical'?['向下','向上']:['右下','左下','右上','左上']
   const values=mode==='vertical'?['++','+-']:['++','-+','+-','--']
@@ -387,7 +389,6 @@ Array.from(el('pages').children).forEach((b,i)=>(b as HTMLElement).onclick=()=>s
 function period(partial:boolean){
   el('all').classList.toggle('active',!partial)
   el('partial').classList.toggle('active',partial)
-  el('hint').hidden=!partial||!!mark.ranges.length
 }
 el('all').onclick=()=>{mark.ranges=[];ranges();draw()}
 el('partial').onclick=()=>period(true)
@@ -437,13 +438,10 @@ function edit(i:number){
   draw()
   update()
   if(!mark)return paintBands('ranges')
-  for(const t of ['image','text']){
-    el(t+'Box').hidden=t!==mark.type
-    el(t+'Tab').classList.toggle('active',t===mark.type)
-  }
+  el('imageBox').hidden=mark.type!=='image'
+  el('outlineRow').hidden=mark.type!=='text'
   el('pick').title=mark.path||'选择水印图片'
   el('pick').textContent=mark.filename||'选择水印图片'
-  input('content').value=mark.text
   for(const k of ['font','color','size','mode','speed','ink','border'] as const)input(k).value=String(mark[k])
   for(const k of decorations)el(k).classList.toggle('active',mark[k])
   input('zoom').value=String(Math.round(mark.scale*100))
@@ -485,7 +483,16 @@ function renderLayers(){
       if(row.childElementCount)button.className='icon'
       row.append(button)
     }
-    action((m.type==='text'?'T  ':'▧  ')+name,name,()=>edit(i))
+    if(i===index&&m.type==='text'){
+      const icon=document.createElement('strong')
+      icon.textContent='T'
+      const content=document.createElement('input')
+      content.value=m.text
+      content.placeholder='水印内容'
+      content.setAttribute('aria-label','水印内容')
+      content.oninput=()=>{m.text=content.value;draw()}
+      row.append(icon,content)
+    }else action((m.type==='text'?'T  ':'▧  ')+name,name,()=>edit(i))
     action('⧉','复制',()=>{marks.push(copyMark(m));edit(marks.length-1);el('layers').scrollTop=el('layers').scrollHeight})
     action('🗑︎','删除',()=>{marks.splice(i,1);edit(i<index?index-1:index)})
     return row
@@ -499,8 +506,6 @@ function appendMark(next:Mark){
 }
 el('new').onclick=()=>appendMark(createMark())
 el('newImage').onclick=()=>pickImage(true)
-el('range').onclick=()=>addRange(mark.ranges,'ranges')
-for(const type of ['image','text'])el(type+'Tab').onclick=()=>{mark.type=type;edit(index)}
 el('editor').oninput=e=>{
   const field=e.target as HTMLInputElement
   const id=field.id
@@ -511,9 +516,8 @@ el('editor').oninput=e=>{
     field.onchange=()=>field.value=String(mark.speed)
   }
   if(id==='direction')mark.direction=field.value
-  if(id==='content'){
-    mark.text=field.value
-    renderLayers()
+  if(['x','y','zoom','font','size','border'].includes(id)){
+    for(const b of el('anchors').querySelectorAll('.active'))b.classList.remove('active')
   }
   if(id==='ink'||id==='font'||id==='color')mark[id]=field.value
   if(id==='zoom'||id==='alpha'){
@@ -727,9 +731,9 @@ let presets:Preset[]=[]
 function listPresets(name?:string){
   const items=presets.filter(p=>p.kind===input('kind').value)
   input('presets').replaceChildren(...items.map(p=>new Option(p.name,p.name)))
-  if(!items.length)input('presets').append(new Option(input('kind').value==='style'?'字幕预设':'水印预设',''))
-  if(name)input('presets').value=name
-  input('loadPreset').disabled=input('deletePreset').disabled=!items.length
+  input('presets').prepend(new Option(input('kind').value==='style'?'字幕预设':'水印预设',''))
+  input('presets').value=name??''
+  input('deletePreset').disabled=!input('presets').value
 }
 function merge(items:Preset[],base=presets){
   if(!Array.isArray(items))throw Error('请选择映印预设 JSON')
@@ -765,7 +769,9 @@ el('savePreset').onclick=()=>{
     status('已保存 '+name)
   }catch(e){report(e)}
 }
-el('loadPreset').onclick=async()=>{
+el('presets').onchange=async()=>{
+  input('deletePreset').disabled=!input('presets').value
+  if(!input('presets').value)return
   const p=chosen(),target=effects
   try{
     if(p.kind==='style'){
@@ -773,7 +779,7 @@ el('loadPreset').onclick=async()=>{
       effects.keep=false
     }else{
       const loaded=await restore(p)
-      if(effects!==target||busy)return
+      if(effects!==target||busy||chosen()!==p)return
       for(const m of loaded)delete m.path
       marks.splice(0,marks.length,...loaded)
       effects.regions=structuredClone(p.regions)
@@ -825,6 +831,7 @@ function snapshot(project:Project):Snapshot{
 const pendingImages=new WeakMap<Mark,string>()
 function hydrate(data:Snapshot):Project{
   const {marks:items,effects}=data
+  if(effects.track?.ass)effects.track=parseTrack(effects.track.name,effects.track.raw)
   validate({name:'当前',kind:'marks',marks:items,regions:effects.regions})
   validate({name:'当前',kind:'style',style:effects.style})
   const marks=items.map(({image,...fields})=>{
@@ -861,13 +868,14 @@ function loadOverride(path:string){
   }catch(e){report(e)}
 }
 function persist(){
+  const omitDialogue=(key:string,value:unknown)=>key==="dialogue"?undefined:value
   try{
     const clip=clips[selected]
     if(clip?.path&&clip.override)
-      localStorage.setItem(localKey+clip.path,JSON.stringify(snapshot(clip.override)))
+      localStorage.setItem(localKey+clip.path,JSON.stringify(snapshot(clip.override),omitDialogue))
     localStorage.setItem(projectKey,JSON.stringify({
       ...snapshot(defaults),quality:input('quality').value,rate:input('rate').value
-    }))
+    },omitDialogue))
   }catch(e){status(e instanceof DOMException?'自动保存失败，请检查本地存储空间':'自动保存暂停，请检查时间段或样式参数')}
 }
 try{

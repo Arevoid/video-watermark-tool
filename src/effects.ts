@@ -1,3 +1,4 @@
+import {parseAss,drawAss,type Dialogue} from './ass'
 export const settings=()=>({
   regions:[] as Region[],
   style:{family:'Microsoft YaHei',fontsize:54,primary:'#ffffff',stroke:'#000000',outline:3,align:'2',margin:60},
@@ -16,18 +17,22 @@ function stamp(t:number){
 }
 export function parseTrack(name:string,raw:string){
   const ass=/\.ass$/i.test(name)
-  const cues:{start:number,end:number,text:string}[]=[]
-  function add(a:string,b:string,line:string){
+  const cues:{start:number,end:number,text:string,dialogue?:Dialogue}[]=[]
+  function add(a:string,b:string,line:string,dialogue?:Dialogue){
     const start=seconds(a),end=seconds(b)
     const text=line.replace(/\{[^}]*\}|<[^>]*>/g,'').replace(/\\[nN]/g,'\n').trim()
-    if(start>=0&&end>start&&Number.isFinite(end)&&text)cues.push({start,end,text})
+    if(start>=0&&end>start&&Number.isFinite(end)&&text)cues.push({start,end,text,dialogue})
   }
   const data=raw.replace(/\r/g,'')
   if(ass){
+    const dialogue=parseAss(data)
     for(const row of data.split('\n')){
       if(!/^Dialogue:/i.test(row))continue
       const fields=row.split(',')
-      if(fields.length>=10)add(fields[1],fields[2],fields.slice(9).join(','))
+      if(fields.length>=10){
+        const line=fields.slice(9).join(',')
+        add(fields[1],fields[2],line,dialogue(fields,line))
+      }
     }
   }else for(const block of data.split(/\n[ \t]*\n/)){
     const m=block.match(/(\d+:\d+:\d+[,.]\d+)\s*-->\s*(\d+:\d+:\d+[,.]\d+).*\n([\s\S]+)/)
@@ -39,7 +44,7 @@ export function parseTrack(name:string,raw:string){
 }
 const patch=document.createElement('canvas')
 const tile=document.createElement('canvas')
-export function preview(ctx:CanvasRenderingContext2D,video:HTMLVideoElement,{regions,style:s,track}:Settings){
+export function preview(ctx:CanvasRenderingContext2D,video:HTMLVideoElement,{regions,style:s,track,keep}:Settings){
   const {width:W,height:H}=ctx.canvas,t=video.currentTime,k=H/1080
   let painted=false
   if(video.readyState>=2)for(const r of regions){
@@ -86,6 +91,12 @@ export function preview(ctx:CanvasRenderingContext2D,video:HTMLVideoElement,{reg
     ctx.restore()
   }
   if(!track)return
+  if(track.ass&&keep){
+    for(const cue of track.cues){
+      if(cue.start<=t&&t<cue.end&&cue.dialogue)drawAss(ctx,cue.dialogue)
+    }
+    return
+  }
   const lines=track.cues.filter(c=>c.start<=t&&t<c.end).flatMap(c=>c.text.split('\n'))
   ctx.save()
   const size=s.fontsize*k,line=size*1.2
