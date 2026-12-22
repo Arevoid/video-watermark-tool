@@ -101,9 +101,10 @@ body{grid-template-columns:190px minmax(0,1fr) 340px}
 #pages{background:var(--surface);border-radius:10px;padding:3px}
 #pages button{border:0;background:transparent;border-radius:7px}
 #pages button.active{background:var(--accent);color:#10241f;font-weight:700}
-#layers{max-height:96px;overflow:auto}
+#props #addPage{grid-auto-rows:max-content}
+#props #layers{grid-auto-rows:minmax(44px,max-content);overflow:visible}
 #layers .pair{padding:9px 10px;border:1px solid var(--edge);border-radius:10px;background:var(--surface)}
-#layers .pair.active{border-color:var(--accent)}
+#layers .pair.active{border-color:var(--accent);background:#203937}
 #props #layers :is(button,input){background:transparent;border:none;padding:0;height:24px;border-radius:4px}
 #props #layers .icon{flex-basis:24px;font-size:17px}
 #layers input{flex:1}
@@ -150,7 +151,7 @@ body{grid-template-columns:190px minmax(0,1fr) 340px}
 #local:checked:before{transform:translateX(14px)}
 #local:disabled{opacity:.45}
 #props #warning{height:auto;color:#ffc78a;overflow-wrap:anywhere}
-#props section,#layers{scrollbar-width:thin}
+#props section{scrollbar-width:thin}
 #props #font{padding-inline:2px;font-size:12px}
 #props #velocity::-webkit-inner-spin-button{appearance:none}
 #props details button{white-space:nowrap}

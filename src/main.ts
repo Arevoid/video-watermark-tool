@@ -13,12 +13,13 @@ const video=document.querySelector('video')!
 const canvas=document.querySelector('canvas')!
 const progress=document.querySelector('progress')!
 const desktop=isTauri()
-const defaults:{marks:Mark[],effects:ReturnType<typeof settings>}={marks:[createMark()],effects:settings()}
+function emptyProject(){return {marks:[] as Mark[],effects:settings()}}
+const defaults=emptyProject()
 const shared:Mark[]=defaults.marks
 let effects=defaults.effects
 let marks=shared,index=0,mark=marks[0] 
 const formats=['mp4','mov','webm','m4v','mkv','avi','flv','ts']
-const clips:{name:string,url:string,path?:string,bytes?:number,override?:typeof defaults,state?:string}[]=[]
+const clips:{name:string,url:string,path?:string,bytes?:number,key:string,project:typeof defaults,state?:string}[]=[]
 let selected=-1,ready=false,busy=false
 const status=(s:unknown)=>el('status').textContent=String(s)
 const report=(e:unknown)=>{status(e)}
@@ -43,8 +44,8 @@ function select(i:number){
   el('bands').style.setProperty('--play','0%')
   input('seek').value='0'
   selected=i
-  marks=clips[i].override?.marks??shared
-  effects=clips[i].override?.effects??defaults.effects
+  marks=clips[i].project.marks
+  effects=clips[i].project.effects
   refresh()
   input('local').disabled=false
   input('local').checked=marks!==shared
@@ -66,7 +67,11 @@ function add(items:(File|string)[]){
     const name=typeof file==='string'?file.split(/[\\/]/).pop()!:file.name
     if(!formats.includes(name.split('.').pop()!.toLowerCase()))continue
     const i=clips.length
-    clips.push(typeof file==='string'?{name,path:file,override:loadOverride(file),url:convertFileSrc(file)}:{name,bytes:file.size,url:URL.createObjectURL(file)})
+    const key=typeof file==='string'?localKey+file:
+      projectKey+'.browser.'+JSON.stringify([name,file.size,file.lastModified])
+    const project=loadProject(key)
+    clips.push(typeof file==='string'?{name,key,project,path:file,url:convertFileSrc(file)}:
+      {name,key,project,bytes:file.size,url:URL.createObjectURL(file)})
     const button=document.createElement('button')
     button.textContent=button.title=name
     const current=()=>Array.from(el('list').children).indexOf(button)
@@ -429,10 +434,12 @@ function ranges(target=mark.ranges,id='ranges',choice=0){
   })
   paintBands(id,choice)
 }
-function edit(i:number){
+function edit(i:number,keepRows=false){
   index=Math.max(0,Math.min(i,marks.length-1))
   mark=marks[index]
-  renderLayers()
+  if(keepRows){
+    Array.from(el('layers').children).forEach((row,j)=>row.classList.toggle('active',j===index))
+  }else renderLayers()
   el('editor').hidden=!mark
   el('typeStyle').hidden=mark?.type!=='text'
   draw()
@@ -455,17 +462,14 @@ function state(i:number,s?:string){
   const clip=clips[i]
   if(s!==undefined)clip.state=s
   const node=el('list').children[i].querySelector('small')!
-  node.textContent=node.title=(clip.override?'独立 · ':'')+(clip.state||'待导出')
+  node.textContent=node.title=(clip.project!==defaults?'独立 · ':'')+(clip.state||'待导出')
 }
 input('local').onchange=()=>{
   const c=clips[selected]
-  if(input('local').checked)c.override??={marks:shared.map(copyMark),effects:structuredClone(defaults.effects)}
-  else {
-    delete c.override
-    if(c.path)try{localStorage.removeItem(localKey+c.path)}catch(e){report(e)}
-  }
-  marks=c.override?.marks??shared
-  effects=c.override?.effects??defaults.effects
+  c.project=input('local').checked?{marks:shared.map(copyMark),effects:structuredClone(defaults.effects)}:defaults
+  marks=c.project.marks
+  effects=c.project.effects
+  persist()
   refresh()
   state(selected)
   edit(index)
@@ -483,17 +487,19 @@ function renderLayers(){
       if(row.childElementCount)button.className='icon'
       row.append(button)
     }
-    if(i===index&&m.type==='text'){
+    if(m.type==='text'){
       const icon=document.createElement('strong')
       icon.textContent='T'
       const content=document.createElement('input')
       content.value=m.text
       content.placeholder='水印内容'
       content.setAttribute('aria-label','水印内容')
+      content.onfocus=()=>{if(index!==i)edit(i,true)}
+      row.onclick=e=>{if(e.target===row||e.target===icon)content.focus()}
       content.oninput=()=>{m.text=content.value;draw()}
       row.append(icon,content)
     }else action((m.type==='text'?'T  ':'▧  ')+name,name,()=>edit(i))
-    action('⧉','复制',()=>{marks.push(copyMark(m));edit(marks.length-1);el('layers').scrollTop=el('layers').scrollHeight})
+    action('⧉','复制',()=>{marks.push(copyMark(m));edit(marks.length-1);el('layers').lastElementChild?.scrollIntoView({block:'nearest'})})
     action('🗑︎','删除',()=>{marks.splice(i,1);edit(i<index?index-1:index)})
     return row
   }))
@@ -502,7 +508,7 @@ function appendMark(next:Mark){
   next.y=(next.y+.1*marks.length)%.85
   marks.push(next)
   edit(marks.length-1)
-  el('layers').scrollTop=el('layers').scrollHeight
+  el('layers').lastElementChild?.scrollIntoView({block:'nearest'})
 }
 el('new').onclick=()=>appendMark(createMark())
 el('newImage').onclick=()=>pickImage(true)
@@ -619,7 +625,7 @@ async function run(batch:boolean){
         status('正在导出 '+(done+1)+' / '+jobs.length)
         const output=batch?await join(dest,(i+1)+'_'+name(i)):dest
         const {w,h,duration}=await metadata(clip.url)
-        const job=clip.override??defaults
+        const job=clip.project
         const overlays=exportLayers(job.marks,w,h)
         const {regions,style,track,keep}=job.effects
         const ass=track?.ass&&keep
@@ -719,7 +725,13 @@ input('subfile').onchange=async()=>{
   const file=input('subfile').files?.[0],target=effects
   if(!file)return
   input('subfile').value=''
-  try{target.track=parseTrack(file.name,await file.text());syncStyle();persist()}catch(e){report(e)}
+  try{
+    const raw=await file.text()
+    if(target!==effects||busy)return
+    target.track=parseTrack(file.name,raw)
+    syncStyle()
+    persist()
+  }catch(e){report(e)}
 }
 input('quality').onchange=()=>el('rateBox').hidden=input('quality').value!=='custom'
 video.onloadeddata=draw
@@ -861,18 +873,22 @@ async function decodeEmbedded(src:string){
   return img
 }
 el('warning').onclick=()=>el('warning').hidden=true
-function loadOverride(path:string){
+function loadProject(key:string):Project{
   try{
-    const raw=localStorage.getItem(localKey+path)
-    if(raw)return hydrate(JSON.parse(raw))
+    const raw=localStorage.getItem(key)
+    if(raw){
+      const data=JSON.parse(raw)
+      return data.shared===true?defaults:hydrate(data)
+    }
   }catch(e){report(e)}
+  return emptyProject()
 }
 function persist(){
   const omitDialogue=(key:string,value:unknown)=>key==="dialogue"?undefined:value
   try{
     const clip=clips[selected]
-    if(clip?.path&&clip.override)
-      localStorage.setItem(localKey+clip.path,JSON.stringify(snapshot(clip.override),omitDialogue))
+    if(clip)
+      localStorage.setItem(clip.key,JSON.stringify(clip.project===defaults?{shared:true}:snapshot(clip.project),omitDialogue))
     localStorage.setItem(projectKey,JSON.stringify({
       ...snapshot(defaults),quality:input('quality').value,rate:input('rate').value
     },omitDialogue))
