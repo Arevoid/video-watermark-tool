@@ -18,7 +18,7 @@
 <button id="empty"><svg width="64" height="56" viewBox="0 0 64 56" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="52" height="44" rx="8"/><path d="M6 17H58M17 6L24 17M33 6L40 17M28 26V41L40 33Z"/></svg>拖放视频到这里<small>或点击选择本地文件</small></button>
 <div id="frame" hidden><video playsinline></video><canvas></canvas></div>
 </section>
-<nav><button id="play" disabled aria-label="播放或暂停">▶</button><span id="now">00:00</span><input id="seek" aria-label="进度" type="range" value="0" max="1" step="any" disabled><span id="end">00:00</span></nav>
+<nav><button id="play" disabled aria-label="播放或暂停">▶</button><span id="now">00:00</span><div id="timeline"><div id="bands"></div><input id="seek" aria-label="进度" type="range" value="0" max="1" step="any" disabled></div><span id="end">00:00</span></nav>
 </main>
 <aside id="props">
 <h3>水印属性 <small>基准高度 1080p</small></h3>
@@ -48,19 +48,20 @@
 <div class="tabs"><button class="active" id="textTab">文本</button><button id="imageTab">图片</button></div>
 <div id="textBox">
 <label>水印内容<input id="content" value="我的水印"></label>
-<label>字体<select id="font"><option value="Microsoft YaHei">微软雅黑</option><option value="SimSun">宋体</option><option value="SimHei">黑体</option><option>Arial</option><option>Georgia</option></select></label>
-<div class="pair"><label>字号 (px)<input type="number" min="1" max="999" value="64" id="size"></label><label>颜色<input type="color" value="#ffffff" id="color"></label></div>
+<div class="typePanel"><div><label>字体<select id="font"><option value="Microsoft YaHei">微软雅黑</option><option value="SimSun">宋体</option><option value="SimHei">黑体</option><option>Arial</option><option>Georgia</option></select></label><label>字号<input type="number" min="1" max="999" value="64" id="size"></label><label>颜色<input type="color" value="#ffffff" id="color"></label></div>
+<div><button id="bold">粗体</button><button id="italic">斜体</button><button id="underline">下划线</button></div>
+<div><span>描边 px</span><input aria-label="描边宽度" id="border" type="number" min="0" max="50"><input aria-label="描边颜色" id="ink" type="color"></div></div>
 </div>
 <div id="imageBox" hidden><button id="pick">选择水印图片</button><input hidden type="file" accept="image/png,image/jpeg,image/webp" id="picture"></div>
 <label>大小 <output id="zoomValue">100%</output><input type="range" min="5" max="300" value="100" id="zoom"></label>
 <label>透明度 <output id="alphaValue">20%</output><input type="range" value="20" id="alpha"></label>
 <label>运动方式<select id="mode"><option value="static">静态 · 可拖动</option><option value="horizontal">横向滚动</option><option value="vertical">纵向滚动</option><option value="diagonal">斜向滚动</option><option value="bounce">边框弹跳</option></select></label>
 <div id="motion" class="pair" hidden><label>速度 px/s<input type="number" id="speed" min="1" max="10000"></label><label>方向<select id="direction"></select></label></div>
-<p>起始位置（画面比例）</p>
+<div id="anchors"></div><p>起始位置（画面比例）</p>
 <div class="pair"><label>X %<input id="x" type="number" min="0" max="100" step="any"></label><label>Y %<input id="y" type="number" min="0" max="100" step="any"></label></div>
 <p>开始 / 结束（秒）· 留空显示全程</p>
 <div id="ranges"></div><button id="range">＋ 添加时间段</button></div>
 </aside>
-<footer><small>MP4　·　原分辨率　·　原帧率</small><select id="quality"><option value="high">高质量</option><option selected value="balanced">均衡</option><option value="fast">快速</option><option value="custom">自定义码率</option></select><label hidden id="rateBox"><input type="number" min="1" max="500000" id="rate" value="8000"> kbps</label><span id="status" role="status"></span><progress hidden max="100"></progress><button id="batch" disabled>批量导出</button><button id="export" disabled>导出 MP4</button></footer>
+<footer><small>MP4 · 原分辨率 / 帧率<br><span id="bitrate">源码率 —</span></small><select id="quality"><option value="high">高质量 ≈ 接近原文件体积</option><option selected value="balanced">均衡 · 体积明显变小，画质损失小</option><option value="fast">快速 · 最快，体积最小</option><option value="custom">自定义码率</option></select><label hidden id="rateBox"><input type="number" min="1" max="500000" id="rate" value="8000"> kbps</label><span id="status" role="status"></span><progress hidden max="100"></progress><button id="batch" disabled>批量导出</button><button id="export" disabled>导出 MP4</button></footer>
 <script type="module" src="/src/main.ts"></script>
 </body></html>

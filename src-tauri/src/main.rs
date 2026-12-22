@@ -61,6 +61,11 @@ fn enable(ranges: &[[f64; 2]]) -> String {
 }
 
 #[tauri::command]
+fn video_size(path: String) -> Result<u64, String> {
+    std::fs::metadata(path).map(|m| m.len()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn save_presets(path: PathBuf, data: String) -> Result<(), String> {
     if !path.is_absolute() || !path.extension().is_some_and(|v| v.eq_ignore_ascii_case("json")) {
         return Err("请选择 JSON 文件".into());
@@ -106,7 +111,8 @@ async fn export_video(app: tauri::AppHandle, input: PathBuf, output: PathBuf, ov
                 "pixel" => "pixelize=20:20".to_string(),
                 _ => return Err("无效遮盖方式".into()),
             };
-            filters.push(format!("[{source}]format=yuv444p,split[base{i}][part{i}];[part{i}]crop={w}:{h}:{x}:{y},{op}[patch{i}];[base{i}][patch{i}]overlay={x}:{y}:format=yuv444{when}[{next}]"));
+            let edge = (w.min(h) / 6).clamp(1, 16);
+            filters.push(format!("[{source}]format=yuv444p,split[base{i}][part{i}];[part{i}]crop={w}:{h}:{x}:{y},split[fx{i}][matte{i}];[matte{i}]trim=end_frame=1,format=gray,geq=lum='255*min(1,(0.5+min(min(X,W-1-X),min(Y,H-1-Y)))/{edge})'[alpha{i}];[fx{i}]{op}[filtered{i}];[filtered{i}][alpha{i}]alphamerge[patch{i}];[base{i}][patch{i}]overlay={x}:{y}:format=yuv444{when}[{next}]"));
         }
         source = next;
     }
@@ -221,7 +227,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
-        .invoke_handler(tauri::generate_handler![export_video, save_presets])
+        .invoke_handler(tauri::generate_handler![video_size, export_video, save_presets])
         .run(tauri::generate_context!())
         .expect("启动映印失败");
 }

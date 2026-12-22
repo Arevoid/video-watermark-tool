@@ -18,7 +18,7 @@ const shared=defaults.marks
 let effects=defaults.effects
 let marks=shared,index=0,mark=marks[0] 
 const formats=['mp4','mov','webm','m4v','mkv','avi']
-const clips:{name:string,url:string,path?:string,override?:typeof defaults,state?:string}[]=[]
+const clips:{name:string,url:string,path?:string,bytes?:number,override?:typeof defaults,state?:string}[]=[]
 let selected=-1,ready=false,busy=false
 const status=(s:unknown)=>el('status').textContent=String(s)
 const report=(e:unknown)=>{status(e)}
@@ -37,6 +37,10 @@ function fit(){
 new ResizeObserver(fit).observe(el('stage'))
 function select(i:number){
   if(busy)return
+  ready=false
+  el('bitrate').textContent='源码率 —'
+  el('bands').style.setProperty('--play','0%')
+  input('seek').value='0'
   selected=i
   marks=clips[i].override?.marks??shared
   effects=clips[i].override?.effects??defaults.effects
@@ -61,10 +65,50 @@ function add(items:(File|string)[]){
     const name=typeof file==='string'?file.split(/[\\/]/).pop()!:file.name
     if(!formats.includes(name.split('.').pop()!.toLowerCase()))continue
     const i=clips.length
-    clips.push(typeof file==='string'?{name,path:file,url:convertFileSrc(file)}:{name,url:URL.createObjectURL(file)})
+    clips.push(typeof file==='string'?{name,path:file,url:convertFileSrc(file)}:{name,bytes:file.size,url:URL.createObjectURL(file)})
     const button=document.createElement('button')
     button.textContent=button.title=name
-    button.onclick=()=>select(i)
+    const current=()=>Array.from(el('list').children).indexOf(button)
+    button.onclick=()=>select(current())
+    const remove=document.createElement('span')
+    remove.className='deleteClip'
+    remove.title='从列表移除'
+    remove.textContent='×'
+    remove.onclick=button.oncontextmenu=e=>{
+      e.preventDefault()
+      e.stopPropagation()
+      const j=current()
+      if(busy||j<0)return
+      const [clip]=clips.splice(j,1)
+      button.remove()
+      if(!clip.path)URL.revokeObjectURL(clip.url)
+      el('count').textContent=String(clips.length)
+      if(j<selected)selected--
+      else if(j===selected){
+        if(clips.length)return select(Math.min(j,clips.length-1))
+        selected=-1
+        ready=false
+        video.pause()
+        video.removeAttribute('src')
+        video.load()
+        marks=shared
+        effects=defaults.effects
+        input('local').checked=false
+        input('local').disabled=true
+        el('frame').hidden=true
+        bands.style.setProperty('--play','0%')
+        el('empty').hidden=false
+        el('info').textContent=''
+        el('bitrate').textContent='源码率 —'
+        el('now').textContent=el('end').textContent='00:00'
+        input('seek').value='0'
+        status('')
+        refresh()
+        edit(0)
+      }
+      update()
+    }
+    button.append(remove)
     el('list').append(button)
     button.append(document.createElement('small'))
     state(i)
@@ -95,6 +139,14 @@ video.onloadedmetadata=()=>{
   canvas.height=video.videoHeight
   if(!canvas.width||!Number.isFinite(video.duration))return status('无法读取视频信息')
   ready=true
+  paintBands()
+  const clip=clips[selected]
+  const size=clip.path?invoke<number>('video_size',{path:clip.path}):Promise.resolve(clip.bytes)
+  size.then(bytes=>{
+    if(bytes&&clip===clips[selected]&&video.duration)
+      el('bitrate').textContent='源约 '+Math.round(bytes*.008/video.duration)+' kbps（含音频）'
+  }).catch(()=>{})
+
   el('frame').hidden=false
   el('info').textContent=canvas.width+' × '+canvas.height
   el('end').textContent=time(video.duration)
@@ -116,6 +168,7 @@ video.ontimeupdate=()=>{
   draw()
   el('now').textContent=time(video.currentTime)
   input('seek').value=String(video.currentTime/video.duration||0)
+  el('bands').style.setProperty('--play',input('seek').valueAsNumber*100+'%')
 }
 input('seek').oninput=()=>video.currentTime=input('seek').valueAsNumber*video.duration
 
@@ -183,11 +236,37 @@ canvas.onpointermove=e=>{
   positionFields()
   draw()
 }
+const decorations=['bold','italic','underline'] as const
+for(const k of decorations)el(k).onclick=()=>{
+  mark[k]=!mark[k]
+  el(k).classList.toggle('active',mark[k])
+  draw()
+}
+'左上 中上 右上 左中 居中 右中 左下 中下 右下'.split(' ').forEach((name,i)=>{
+  const btn=document.createElement('button')
+  btn.textContent=name
+  btn.onclick=()=>{
+    if(!ready)return status('请先加载视频')
+    const {width,height}=canvas
+    const tile=layers([mark],width,height)[0]?.tile
+    if(!tile)return status('请先设置水印内容')
+    function align(space:number,pos:number){
+      const margin=Math.min(space/2,Math.min(width,height)*.03)
+      return [margin,space/2,space-margin][pos]
+    }
+    mark.x=align(width-tile.width,i%3)/width
+    mark.y=align(height-tile.height,Math.floor(i/3))/height
+    positionFields()
+    draw()
+  }
+  el('anchors').append(btn)
+})
 function positionFields(){
   for(const k of ['x','y'] as const)input(k).value=String(+(mark[k]*100).toFixed(3))
 }
 function directions(){
   const mode=mark.mode
+  el('anchors').hidden=mode!=='static'
   el('motion').hidden=mode==='static'
   if(mode==='static')return
   const options=mode==='horizontal'?['向右','向左']:mode==='vertical'?['向下','向上']:['右下','左下','右上','左上']
@@ -197,7 +276,90 @@ function directions(){
   select.value=mark.direction
   if(!select.value)select.value=mark.direction='++'
 }
-function ranges(target=mark.ranges,id='ranges'){
+let lane='ranges',active=0
+function paintBands(id=lane,choice=active){
+  lane=id
+  const host=el('bands')
+  host.replaceChildren()
+  const pairs=(id==='times'?region:mark)?.ranges??[]
+  active=Math.max(0,Math.min(choice,pairs.length-1))
+  const rows=el(id).children
+  for(const name of ['times','ranges'])
+    Array.from(el(name).children).forEach((row,i)=>row.classList.toggle('chosen',name===id&&i===active))
+  const d=video.duration
+  if(!ready||!d)return
+  pairs.forEach((pair,i)=>{
+    const [a,b]=pair
+    if(!(a>=0&&b>a&&a<d))return
+    const bar=document.createElement('div')
+    bar.className='band'+(i===active?' chosen':'')
+    if((Math.min(b,d)-a)/d*host.clientWidth<24)bar.classList.add('narrow')
+    bar.innerHTML='<i></i><i></i>'
+    bar.title=(id==='times'?'遮盖':'水印')+' '+(i+1)+' · '+a+' – '+b+' 秒'
+    bar.style.left=a/d*100+'%'
+    bar.style.width=(Math.min(b,d)-a)/d*100+'%'
+    host.append(bar)
+    bar.onpointerdown=e=>{
+      e.preventDefault()
+      const left=e.target===bar.firstChild,right=e.target===bar.lastChild
+      const width=host.clientWidth
+      host.setPointerCapture(e.pointerId)
+      paintBands(id,i)
+      host.onpointermove=ev=>{
+        if(!host.hasPointerCapture(e.pointerId)||ev.pointerId!==e.pointerId)return
+        const delta=(ev.clientX-e.clientX)*d/width
+        const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,+v.toFixed(3)))
+        const end=Math.min(d,b),gap=Math.min(.01,end-a)
+        if(left)pair[0]=clamp(a+delta,0,end-gap)
+        else if(right)pair[1]=clamp(end+delta,a+gap,d)
+        else{
+          pair[0]=clamp(a+delta,0,d-(end-a))
+          pair[1]=Math.min(d,pair[0]+(end-a))
+        }
+        rows[i].querySelectorAll('input').forEach((f,j)=>f.value=String(pair[j]))
+        paintBands(id,i)
+        draw()
+      }
+      host.onlostpointercapture=()=>host.onpointermove=null
+    }
+  })
+}
+const bands=el('bands')
+bands.title='在空白处拖选时段，拖动两端调整范围'
+bands.onpointerdown=e=>{
+  const target=(lane==='times'?region:mark)?.ranges
+  if(!ready||!target||e.target!==bands||e.button!==0)return
+  const rect=bands.getBoundingClientRect()
+  const seconds=(x:number)=>Math.max(0,Math.min(video.duration,+((x-rect.left)/rect.width*video.duration).toFixed(3)))
+  const start=seconds(e.clientX)
+  bands.setPointerCapture(e.pointerId)
+  let pair:number[]|undefined
+  bands.onpointermove=ev=>{
+    if(!bands.hasPointerCapture(ev.pointerId)||ev.pointerId!==e.pointerId)return
+    const end=seconds(ev.clientX)
+    if(end===start||(!pair&&Math.abs(ev.clientX-e.clientX)<3))return
+    if(!pair){pair=[];target.push(pair)}
+    pair[0]=Math.min(start,end)
+    pair[1]=Math.max(start,end)
+    ranges(target,lane,target.length-1)
+    draw()
+  }
+  bands.onpointerup=()=>{if(!pair)video.currentTime=start}
+  bands.onlostpointercapture=()=>{bands.onpointermove=bands.onpointerup=null}
+}
+el('region').parentElement!.addEventListener('click',()=>paintBands(region?'times':'ranges',lane==='times'?active:0))
+el('region').parentElement!.addEventListener('toggle',()=>{
+  paintBands(el('region').closest('details')!.open&&region?'times':'ranges',0)
+})
+el('editor').addEventListener('click',()=>paintBands('ranges',lane==='ranges'?active:0))
+function addRange(target:number[][],id:string){
+  const start=+(video.currentTime||0).toFixed(2)
+  const end=ready?Math.min(video.duration,start+3):start+3
+  target.push([start<end?start:Math.max(0,end-3),end])
+  ranges(target,id,target.length-1)
+  draw()
+}
+function ranges(target=mark.ranges,id='ranges',choice=0){
   el(id).replaceChildren()
   target.forEach((pair,i)=>{
     const row=document.createElement('div')
@@ -209,8 +371,10 @@ function ranges(target=mark.ranges,id='ranges'){
       field.min='0'
       field.step='any'
       field.value=String(n)
+      field.onfocus=()=>paintBands(id,i)
       field.oninput=()=>{
         pair[j]=field.valueAsNumber
+        paintBands(id,i)
         row.classList.toggle('invalid',!(pair[0]>=0&&pair[1]>pair[0]))
         draw()
       }
@@ -222,6 +386,7 @@ function ranges(target=mark.ranges,id='ranges'){
     row.append(del)
     el(id).append(row)
   })
+  paintBands(id,choice)
 }
 function edit(i:number){
   index=Math.max(0,Math.min(i,marks.length-1))
@@ -231,14 +396,15 @@ function edit(i:number){
   el('editor').hidden=input('copy').disabled=input('remove').disabled=!mark
   draw()
   update()
-  if(!mark)return
+  if(!mark)return paintBands("times")
   for(const t of ['image','text']){
     el(t+'Box').hidden=t!==mark.type
     el(t+'Tab').classList.toggle('active',t===mark.type)
   }
   el('pick').textContent=mark.filename||'选择水印图片'
   input('content').value=mark.text
-  for(const k of ['font','color','size','mode','speed'] as const)input(k).value=String(mark[k])
+  for(const k of ['font','color','size','mode','speed','ink','border'] as const)input(k).value=String(mark[k])
+  for(const k of decorations)el(k).classList.toggle('active',mark[k])
   input('zoom').value=String(Math.round(mark.scale*100))
   input('alpha').value=String(Math.round((1-mark.opacity)*100))
   for(const k of ['zoom','alpha'])el(k+'Value').textContent=input(k).value+'%'
@@ -270,12 +436,7 @@ for(const id of ['new','copy'])el(id).onclick=()=>{
   edit(marks.length-1)
 }
 el('remove').onclick=()=>{marks.splice(index,1);edit(index)}
-el('range').onclick=()=>{
-  const start=+(video.currentTime||0).toFixed(2)
-  mark.ranges.push([start,start+3])
-  ranges()
-  draw()
-}
+el('range').onclick=()=>addRange(mark.ranges,'ranges')
 for(const type of ['image','text'])el(type+'Tab').onclick=()=>{mark.type=type;edit(index)}
 el('editor').oninput=e=>{
   const field=e.target as HTMLInputElement
@@ -287,13 +448,13 @@ el('editor').oninput=e=>{
     mark.text=field.value
     input('marks').children[index].textContent='水印 '+(index+1)+' · '+mark.text
   }
-  if(id==='font'||id==='color')mark[id]=field.value
+  if(id==='ink'||id==='font'||id==='color')mark[id]=field.value
   if(id==='zoom'||id==='alpha'){
     el(id+'Value').textContent=field.value+'%'
     if(id==='zoom')mark.scale=+field.value/100
     else mark.opacity=1-+field.value/100
   }
-  if(id==='x'||id==='y'||id==='speed'||id==='size'){
+  if(id==='border'||id==='x'||id==='y'||id==='speed'||id==='size'){
     const n=Math.max(+field.min,Math.min(+field.max,+field.value))
     mark[id]=(id==='x'||id==='y')?n/100:n
     field.onchange=()=>field.value=String(n)
@@ -424,7 +585,7 @@ function showRegion(i=0){
   input('regions').replaceChildren(...effects.regions.map((_,j)=>new Option('区域 '+(j+1),String(j))))
   input('regions').value=String(i)
   el('regions').hidden=el('region').hidden=!region
-  if(!region)return
+  if(!region)return paintBands("ranges")
   input('effect').value=region.effect
   input('fill').value=region.fill
   input('fill').hidden=region.effect!=='solid'
@@ -437,12 +598,7 @@ for(const key of ['effect','fill'] as const)input(key).oninput=()=>{
   draw()
 }
 el('erase').onclick=()=>{effects.regions.splice(+input('regions').value,1);showRegion();draw()}
-el('interval').onclick=()=>{
-  const t=+video.currentTime.toFixed(2)
-  region!.ranges.push([t,t+3])
-  ranges(region!.ranges,'times')
-  draw()
-}
+el('interval').onclick=()=>addRange(region!.ranges,'times')
 input('family').innerHTML=input('font').innerHTML
 function syncStyle(){
   for(const [key,value] of Object.entries(effects.style))input(key).value=String(value)

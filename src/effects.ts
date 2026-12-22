@@ -37,6 +37,7 @@ export function parseTrack(name:string,raw:string){
   const srt=cues.map(({start,end,text},i)=>[i+1,stamp(start)+' --> '+stamp(end),text].join('\n')).join('\n\n')+'\n'
   return {name,ass,raw,cues,srt}
 }
+const patch=document.createElement('canvas')
 const tile=document.createElement('canvas')
 export function preview(ctx:CanvasRenderingContext2D,video:HTMLVideoElement,{regions,style:s,track}:Settings){
   const {width:W,height:H}=ctx.canvas,t=video.currentTime,k=H/1080
@@ -56,13 +57,31 @@ export function preview(ctx:CanvasRenderingContext2D,video:HTMLVideoElement,{reg
       tile.width=Math.max(1,Math.round(w/scale))
       tile.height=Math.max(1,Math.round(h/scale))
       tile.getContext('2d')!.drawImage(ctx.canvas,x,y,w,h,0,0,tile.width,tile.height)
-      ctx.imageSmoothingEnabled=!pixel
+      patch.width=Math.max(1,Math.round(w))
+      patch.height=Math.max(1,Math.round(h))
+      const p=patch.getContext('2d')!
+      p.imageSmoothingEnabled=!pixel
+      // Keep an opaque copy under the blur where the filter samples outside the tile.
+      p.drawImage(tile,0,0,patch.width,patch.height)
       if(!pixel){
-        ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip()
-        ctx.filter='blur('+Math.max(1,10*k)+'px)'
-        ctx.fillStyle='#111';ctx.fillRect(x-40*k,y-40*k,w+80*k,h+80*k)
+        p.filter='blur('+Math.max(1,10*k)+'px)'
+        p.drawImage(tile,0,0,patch.width,patch.height)
+        p.filter='none'
       }
-      ctx.drawImage(tile,x,y,w,h)
+      const edge=Math.max(1,Math.min(16,Math.floor(Math.min(w,h)/6)))
+      p.globalCompositeOperation='destination-in'
+      for(const horizontal of [true,false]){
+        const length=horizontal?patch.width:patch.height
+        const g=p.createLinearGradient(0,0,horizontal?length:0,horizontal?0:length)
+        const stop=Math.min(.5,edge/length)
+        g.addColorStop(0,'transparent')
+        g.addColorStop(stop,'black')
+        g.addColorStop(1-stop,'black')
+        g.addColorStop(1,'transparent')
+        p.fillStyle=g
+        p.fillRect(0,0,patch.width,patch.height)
+      }
+      ctx.drawImage(patch,x,y,w,h)
     }
     ctx.restore()
   }

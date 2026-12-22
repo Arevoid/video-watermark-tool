@@ -22,6 +22,9 @@ export function validate(p:Preset){
   }else{
     check(p.kind==='marks'&&Array.isArray(p.marks)&&Array.isArray(p.regions))
     for(const m of p.marks){
+      for(const key of ['bold','italic','underline','border','ink'] as const)
+        if(!(key in m))Object.assign(m,{[key]:createMark()[key]})
+      check(within(m.border,0,50)&&color(m.ink))
       check(Object.entries(createMark()).every(([k,v])=>k==='image'||typeof m[k as keyof Mark]===typeof v))
       check(['text','image'].includes(m.type)&&color(m.color)&&within(m.x)&&within(m.y)&&
         within(m.scale,.05,3)&&within(m.opacity)&&within(m.speed,1,10000)&&within(m.size,1,999)&&

@@ -1,7 +1,7 @@
 export function createMark(){
   return {
     type:'text', x:.1, y:.1, text:'我的水印', font:'Microsoft YaHei',
-    size:64, color:'#ffffff', scale:1, opacity:.8,
+    bold:false,italic:false,underline:false,border:0,ink:"#000000",size:64, color:'#ffffff', scale:1, opacity:.8,
     image:undefined as HTMLImageElement|undefined, filename:'',
     mode:'static', speed:120, direction:'++', ranges:[] as number[][]
   }
@@ -12,18 +12,19 @@ export const copyMark=(m:Mark)=>({...m,ranges:m.ranges.map(r=>[...r])})
 // Rasterize once per style and resolution. Position, time and direction only affect composition.
 const cache=new WeakMap<Mark,{key:string,image?:HTMLImageElement,tile:HTMLCanvasElement}>()
 function raster(m:Mark,w:number,h:number){
-  const key=JSON.stringify([w,h,m.type,m.text,m.font,m.size,m.color,m.scale,m.opacity])
+  const key=JSON.stringify([w,h,m.type,m.text,m.font,m.size,m.color,m.scale,m.opacity,m.bold,m.italic,m.underline,m.border,m.ink])
   const old=cache.get(m)
   if(old?.key===key && old.image===m.image)return old.tile
   const tile=document.createElement('canvas')
   const ctx=tile.getContext('2d')!
-  const font=m.size+'px "'+m.font+'", sans-serif'
+  const font=(m.italic?'italic ':'')+(m.bold?'bold ':'')+m.size+'px "'+m.font+'", sans-serif'
   ctx.font=font
   const metrics=ctx.measureText(m.text)
   const left=Math.max(0,metrics.actualBoundingBoxLeft)
   const text=m.type==='text'
-  const a=text?left+Math.max(metrics.width,metrics.actualBoundingBoxRight):m.image?.naturalWidth
-  const b=text?metrics.actualBoundingBoxAscent+metrics.actualBoundingBoxDescent:m.image?.naturalHeight
+  const pad=m.border, line=m.underline?m.size*.12:0
+  const a=text?2*pad+left+Math.max(metrics.width,metrics.actualBoundingBoxRight):m.image?.naturalWidth
+  const b=text?2*pad+line+metrics.actualBoundingBoxAscent+metrics.actualBoundingBoxDescent:m.image?.naturalHeight
   if(!a||!b)return
   const scale=Math.min(m.scale*h/1080,w/a,h/b)
   tile.width=Math.min(w,Math.ceil(a*scale))
@@ -32,7 +33,17 @@ function raster(m:Mark,w:number,h:number){
   ctx.globalAlpha=m.opacity
   ctx.font=font
   ctx.fillStyle=m.color
-  if(text)ctx.fillText(m.text,left,metrics.actualBoundingBoxAscent)
+  if(text){
+    const x=left+pad,y=metrics.actualBoundingBoxAscent+pad
+    if(pad){
+      ctx.lineJoin='round'
+      ctx.lineWidth=2*pad
+      ctx.strokeStyle=m.ink
+      ctx.strokeText(m.text,x,y)
+    }
+    ctx.fillText(m.text,x,y)
+    if(line)ctx.fillRect(x,b-pad-line/2,metrics.width,line/2)
+  }
   else ctx.drawImage(m.image!,0,0)
   cache.set(m,{key,image:m.image,tile})
   return tile
