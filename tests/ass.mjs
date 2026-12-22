@@ -24,10 +24,10 @@ function draw(currentTime){
   },{currentTime},state)
   return calls
 }
-assert.deepEqual(draw(0)[0],['A',40,54,'bold 60px "Arial"','#ff0000ff','#0000ffff',8])
-assert.deepEqual(draw(1)[0].slice(0,5),['B',1840,1030,'italic 40px "Mono"','#0000ff7f'])
+assert.deepEqual(draw(0)[0],['A',40,46.5,'bold 45px "Arial"','#ff0000ff','#0000ffff',6])
+assert.deepEqual(draw(1)[0].slice(0,5),['B',1840,1035,'italic 30px "Mono"','#0000ff7f'])
 assert.equal(draw(2)[0][4],'#00ff00ff')
-assert.deepEqual(draw(2)[1],['D',200,160,'italic 80px "Test"','#332211ff','#ffffffff',12])
+assert.deepEqual(draw(2)[1],['D',200,160,'italic 60px "Test"','#332211ff','#ffffffff',9])
 state.keep=false
 const panel=draw(0)
 assert.equal(panel[0][3],'54px "Microsoft YaHei"')

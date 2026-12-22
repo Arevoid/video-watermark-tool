@@ -128,9 +128,11 @@ async fn export_video(app: tauri::AppHandle, input: PathBuf, output: PathBuf, ov
             }
             // FFmpeg converts SRT to ASS with PlayResY=288.
             let unit = 288.0 / 1080.0;
+            // Compensate for libass glyph height relative to Canvas.
+            let glyph_unit = unit * 4.0 / 3.0;
             filter.push_str(&format!(":force_style='FontName={},FontSize={},PrimaryColour={},OutlineColour={},Outline={},Shadow=0,Alignment={},MarginV={}'",
-                s.family, s.fontsize*unit, ass_color(&s.primary)?, ass_color(&s.stroke)?,
-                s.outline*unit, s.align, (s.margin*unit).round()));
+                s.family, s.fontsize*glyph_unit, ass_color(&s.primary)?, ass_color(&s.stroke)?,
+                s.outline*glyph_unit, s.align, (s.margin*unit - 3.0).round().max(0.0)));
         }
         filters.push(format!("{filter}[subs]"));
         source = "subs".into();

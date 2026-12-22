@@ -92,6 +92,7 @@ export function parseAss(data:string){
 export function drawAss(ctx:CanvasRenderingContext2D,d:Dialogue){
   const {width:w,height:h}=ctx.canvas
   const sx=w/d.width,sy=h/d.height,s=d.base
+  const glyphScale=sy*0.75 // Match libass glyph height without scaling positions.
   const col=(s.align-1)%3,row=Math.floor((s.align-1)/3)
   const left=s.left*sx,right=w-s.right*sx
   const x=d.pos?d.pos[0]*sx:[left,(left+right)/2,right][col]
@@ -103,7 +104,7 @@ export function drawAss(ctx:CanvasRenderingContext2D,d:Dialogue){
   const lines=d.lines.map(line=>{
     let width=0,height=0
     const runs=line.map(({text,style})=>{
-      const size=style.size*sy
+      const size=style.size*glyphScale
       const font=(style.italic?'italic ':'')+(style.bold?'bold ':'')+size+'px '+JSON.stringify(style.family)
       ctx.font=font
       const offset=width
@@ -111,7 +112,7 @@ export function drawAss(ctx:CanvasRenderingContext2D,d:Dialogue){
       height=Math.max(height,size)
       return {text,style,font,offset}
     })
-    return {runs,width,height:height||s.size*sy}
+    return {runs,width,height:height||s.size*glyphScale}
   })
   let y=anchor-lines.reduce((sum,l)=>sum+l.height,0)*(2-row)/2
   for(const line of lines){
@@ -119,7 +120,7 @@ export function drawAss(ctx:CanvasRenderingContext2D,d:Dialogue){
       const px=x-line.width*col/2+offset,py=y+line.height/2
       ctx.font=font
       if(style.outline){
-        ctx.lineWidth=2*style.outline*sy
+        ctx.lineWidth=2*style.outline*glyphScale
         ctx.strokeStyle=style.stroke
         ctx.strokeText(text,px,py)
       }
