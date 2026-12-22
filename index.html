@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>映印 · 视频水印</title>
+<link rel="stylesheet" href="/src/style.css">
+<body>
+<header><b>◩</b> 映印 <small>视频水印工具</small></header>
+<aside>
+<h3>视频列表 <small id="count">0</small></h3>
+<button id="add">＋ 导入视频</button>
+<input hidden type="file" id="files" multiple accept="video/*">
+<div id="list"></div>
+</aside>
+<main>
+<h3>画面预览 <small id="info"></small></h3>
+<section id="stage">
+<button id="empty"><svg width="64" height="56" viewBox="0 0 64 56" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="52" height="44" rx="8"/><path d="M6 17H58M17 6L24 17M33 6L40 17M28 26V41L40 33Z"/></svg>拖放视频到这里<small>或点击选择本地文件</small></button>
+<div id="frame" hidden><video playsinline></video><canvas></canvas></div>
+</section>
+<nav><button id="play" disabled aria-label="播放或暂停">▶</button><span id="now">00:00</span><input id="seek" aria-label="进度" type="range" value="0" max="1" step="any" disabled><span id="end">00:00</span></nav>
+</main>
+<aside id="props">
+<h3>水印属性 <small>基准高度 1080p</small></h3>
+<label><input type="checkbox" id="local" disabled> 仅此视频独立编辑（取消即清除）</label>
+<details><summary>去水印 · 区域遮盖</summary>
+<button id="box">＋ 在画面上框选</button>
+<select id="regions"></select><div id="region">
+<div class="pair"><select id="effect"><option value="blur">模糊</option><option value="pixel">像素化</option><option value="solid">纯色块</option></select><input type="color" id="fill"></div>
+<p>开始 / 结束（秒）· 留空显示全程</p><div id="times"></div>
+<button id="interval">＋ 添加时间段</button><button id="erase">删除区域</button></div></details>
+<details><summary>字幕压制</summary>
+<input hidden type="file" accept=".ass,.srt" id="subfile"><button id="subpick">导入 SRT / ASS</button><button id="clearSub">移除字幕</button>
+<label id="original"><input type="checkbox" id="keep"> 保留 ASS 原样式（预览仅示意）</label>
+<fieldset id="style">
+<label>字体<select id="family"></select></label>
+<div class="pair"><label>字号<input type="number" min="1" max="500" id="fontsize"></label><label>颜色<input type="color" id="primary"></label></div>
+<div class="pair"><label>描边宽度<input type="number" min="0" max="50" id="outline"></label><label>描边颜色<input type="color" id="stroke"></label></div>
+<div class="pair"><label>位置<select id="align"><option value="2">底部</option><option value="5">居中</option><option value="8">顶部</option></select></label><label>上下边距<input type="number" min="0" max="900" id="margin"></label></div></fieldset></details>
+<details><summary>预设管理</summary>
+<select id="kind"><option value="marks">水印组合（含遮盖）</option><option value="style">字幕样式</option></select>
+<input id="title" placeholder="新预设名称"><button id="savePreset">保存同名覆盖</button>
+<select id="presets"></select><div class="pair"><button id="loadPreset">载入</button><button id="deletePreset">删除</button></div>
+<div class="pair"><button id="importPreset">导入 JSON</button><button id="exportPreset">导出全部</button></div><input hidden type="file" id="json" accept=".json"></details>
+<select id="marks" aria-label="选择水印"></select>
+<div class="pair actions"><button id="new">添加</button><button id="copy">复制</button><button id="remove">删除</button></div>
+<div id="editor">
+<div class="tabs"><button class="active" id="textTab">文本</button><button id="imageTab">图片</button></div>
+<div id="textBox">
+<label>水印内容<input id="content" value="我的水印"></label>
+<label>字体<select id="font"><option value="Microsoft YaHei">微软雅黑</option><option value="SimSun">宋体</option><option value="SimHei">黑体</option><option>Arial</option><option>Georgia</option></select></label>
+<div class="pair"><label>字号 (px)<input type="number" min="1" max="999" value="64" id="size"></label><label>颜色<input type="color" value="#ffffff" id="color"></label></div>
+</div>
+<div id="imageBox" hidden><button id="pick">选择水印图片</button><input hidden type="file" accept="image/png,image/jpeg,image/webp" id="picture"></div>
+<label>大小 <output id="zoomValue">100%</output><input type="range" min="5" max="300" value="100" id="zoom"></label>
+<label>透明度 <output id="alphaValue">20%</output><input type="range" value="20" id="alpha"></label>
+<label>运动方式<select id="mode"><option value="static">静态 · 可拖动</option><option value="horizontal">横向滚动</option><option value="vertical">纵向滚动</option><option value="diagonal">斜向滚动</option><option value="bounce">边框弹跳</option></select></label>
+<div id="motion" class="pair" hidden><label>速度 px/s<input type="number" id="speed" min="1" max="10000"></label><label>方向<select id="direction"></select></label></div>
+<p>起始位置（画面比例）</p>
+<div class="pair"><label>X %<input id="x" type="number" min="0" max="100" step="any"></label><label>Y %<input id="y" type="number" min="0" max="100" step="any"></label></div>
+<p>开始 / 结束（秒）· 留空显示全程</p>
+<div id="ranges"></div><button id="range">＋ 添加时间段</button></div>
+</aside>
+<footer><small>MP4　·　原分辨率　·　原帧率</small><select id="quality"><option value="high">高质量</option><option selected value="balanced">均衡</option><option value="fast">快速</option><option value="custom">自定义码率</option></select><label hidden id="rateBox"><input type="number" min="1" max="500000" id="rate" value="8000"> kbps</label><span id="status" role="status"></span><progress hidden max="100"></progress><button id="batch" disabled>批量导出</button><button id="export" disabled>导出 MP4</button></footer>
+<script type="module" src="/src/main.ts"></script>
+</body></html>

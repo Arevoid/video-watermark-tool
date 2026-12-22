@@ -1,0 +1,17 @@
+{
+  "$schema":"../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName":"映印",
+  "version":"0.1.0",
+  "identifier":"com.yingyin.watermark",
+  "build":{
+    "beforeDevCommand":"npm run dev",
+    "devUrl":"http://localhost:1420",
+    "beforeBuildCommand":"npm run build",
+    "frontendDist":"../dist"
+  },
+  "app":{
+    "windows":[{"title":"映印 · 视频水印","width":1240,"height":800,"minWidth":940,"minHeight":660}],
+    "security":{"assetProtocol":{"enable":true,"scope":[]}}
+  },
+  "bundle":{"active":true,"externalBin":["binaries/ffmpeg"],"icon":["icons/icon.png","icons/icon.ico"]}
+}
