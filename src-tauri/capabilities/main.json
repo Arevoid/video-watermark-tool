@@ -2,7 +2,7 @@
   "identifier":"main",
   "windows":["main"],
   "permissions":[
-    "core:default","dialog:allow-open","dialog:allow-save",
+    "core:default","core:window:allow-request-user-attention","dialog:allow-message","dialog:allow-open","dialog:allow-save",
     {"identifier":"shell:allow-execute","allow":[{"name":"binaries/ffmpeg","sidecar":true,"args":false}]}
   ]
 }

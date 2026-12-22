@@ -7,7 +7,7 @@
 <body>
 <header><b>◩</b> 映印 <small>视频水印工具</small></header>
 <aside>
-<h3>视频列表 <small id="count">0</small></h3>
+<h3><button id="clearList" disabled>清空</button>视频列表 <small id="count">0</small></h3>
 <button id="add">＋ 导入视频</button>
 <input hidden type="file" id="files" multiple accept="video/*">
 <div id="list"></div>
@@ -42,7 +42,7 @@
 <h3>遮盖效果</h3><div class="pair"><select id="effect"><option value="blur">模糊</option><option value="pixel">像素化</option><option value="solid">纯色块</option></select><input type="color" id="fill"></div>
 <h3>显示时段</h3><small>进度条拖选时段 · 留空全程</small><div id="times"></div>
 <div class="pair"><button id="interval" title="添加时段">＋ ◷</button><button id="erase" title="删除区域">🗑</button></div></div></section>
-<section id="subPage" hidden><h3>字幕文件</h3><div class="pair"><input hidden type="file" accept=".ass,.srt" id="subfile"><button id="subpick">导入 SRT / ASS</button><button class="icon" title="移除字幕" id="clearSub">×</button></div>
+<section id="subPage" hidden><h3>字幕文件</h3><div class="pair"><input hidden type="file" accept=".ass,.srt" id="subfile" multiple><button id="subpick">导入 SRT / ASS</button><button class="icon" title="移除字幕" id="clearSub">×</button></div>
 <label id="original"><input type="checkbox" id="keep"> 保留 ASS 原样式（预览仅示意）</label>
 <fieldset id="style"><h3>字幕样式</h3>
 <label>字体<select id="family"></select></label>

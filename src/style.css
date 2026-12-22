@@ -82,8 +82,8 @@ body{grid-template-columns:190px minmax(0,1fr) 340px}
   accent-color:var(--accent);background:#15181f;border-radius:14px;padding:14px;
   display:flex;flex-direction:column;gap:14px;font-size:13px
 }
-#props section{flex:1;overflow:auto;min-height:0}
-#props>:not(section){flex:none}
+#clearList{float:right;width:auto;height:auto;padding:3px 8px;margin-left:10px;font-size:12px}
+#props>*{flex:none}
 #props :is(section,#editor,#layers,#typeStyle,#region,#style,#bottom,#times,#ranges,.sliders){
   display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:8px
 }
@@ -152,7 +152,7 @@ body{grid-template-columns:190px minmax(0,1fr) 340px}
 #local:checked:before{transform:translateX(14px)}
 #local:disabled{opacity:.45}
 #props #warning{height:auto;color:#ffc78a;overflow-wrap:anywhere}
-#props section{scrollbar-width:thin}
+#props{scrollbar-width:thin}
 #props #font{padding-inline:2px;font-size:12px}
 #props #velocity::-webkit-inner-spin-button{appearance:none}
 #props details button{white-space:nowrap}

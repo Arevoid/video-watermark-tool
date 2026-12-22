@@ -3,7 +3,8 @@ import {settings,preview,parseTrack,type Region} from './effects'
 import {convertFileSrc,invoke,isTauri} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
 import {getCurrentWebview} from '@tauri-apps/api/webview'
-import {open,save} from '@tauri-apps/plugin-dialog'
+import {getCurrentWindow,UserAttentionType} from '@tauri-apps/api/window'
+import {open,save,confirm as askConfirm} from '@tauri-apps/plugin-dialog'
 import {dirname,join} from '@tauri-apps/api/path'
 import {createMark,copyMark,layers,coordinate,exportLayers,type Mark} from './watermark'
 
@@ -19,14 +20,14 @@ const shared:Mark[]=defaults.marks
 let effects=defaults.effects
 let marks=shared,index=0,mark=marks[0] 
 const formats=['mp4','mov','webm','m4v','mkv','avi','flv','ts']
-const clips:{name:string,url:string,path?:string,bytes?:number,key:string,project:typeof defaults,state?:string}[]=[]
+const clips:{name:string,url:string,path?:string,bytes?:number,key:string,track?:ReturnType<typeof parseTrack>|null,lookup?:Promise<void>,project:typeof defaults,state?:string}[]=[]
 let selected=-1,ready=false,busy=false
 const status=(s:unknown)=>el('status').textContent=String(s)
 const report=(e:unknown)=>{status(e)}
 function update(){
   input('play').disabled=input('seek').disabled=!ready
   input('export').disabled=busy||!ready
-  input('batch').disabled=busy||!clips.length
+  input('clearList').disabled=input('batch').disabled=busy||!clips.length
   el('play').textContent=video.paused?'▶':'Ⅱ'
 }
 function fit(){
@@ -36,6 +37,15 @@ function fit(){
   Object.assign(el('frame').style,{width:canvas.width*k+'px',height:canvas.height*k+'px'})
 }
 new ResizeObserver(fit).observe(el('stage'))
+type Clip=typeof clips[number]
+function matchSubtitle(clip:Clip){
+  if(!clip.path||clip.track!==undefined||clip.lookup)return
+  clip.lookup=invoke<[string,string]|null>('find_subtitle',{path:clip.path}).then(result=>{
+    if(!result||clip.track!==undefined||!clips.includes(clip))return
+    clip.track=parseTrack(...result)
+    if(clip===clips[selected])syncStyle()
+  }).catch(()=>{}).finally(()=>{clip.lookup=undefined})
+}
 function select(i:number){
   if(busy)return
   if(selected>=0)persist()
@@ -44,6 +54,7 @@ function select(i:number){
   el('bands').style.setProperty('--play','0%')
   input('seek').value='0'
   selected=i
+  matchSubtitle(clips[i])
   marks=clips[i].project.marks
   effects=clips[i].project.effects
   refresh()
@@ -69,9 +80,10 @@ function add(items:(File|string)[]){
     const i=clips.length
     const key=typeof file==='string'?localKey+file:
       projectKey+'.browser.'+JSON.stringify([name,file.size,file.lastModified])
-    const project=loadProject(key)
+    const project=defaults
     clips.push(typeof file==='string'?{name,key,project,path:file,url:convertFileSrc(file)}:
       {name,key,project,bytes:file.size,url:URL.createObjectURL(file)})
+    matchSubtitle(clips[i])
     const button=document.createElement('button')
     button.textContent=button.title=name
     const current=()=>Array.from(el('list').children).indexOf(button)
@@ -93,25 +105,7 @@ function add(items:(File|string)[]){
       if(j<selected)selected--
       else if(j===selected){
         if(clips.length)return select(Math.min(j,clips.length-1))
-        selected=-1
-        ready=false
-        video.pause()
-        video.removeAttribute('src')
-        video.load()
-        marks=shared
-        effects=defaults.effects
-        input('local').checked=false
-        input('local').disabled=true
-        el('frame').hidden=true
-        bands.style.setProperty('--play','0%')
-        el('empty').hidden=false
-        el('info').textContent=''
-        el('bitrate').textContent='源码率 —'
-        el('now').textContent=el('end').textContent='00:00'
-        input('seek').value='0'
-        status('')
-        refresh()
-        edit(0)
+        resetSelection()
       }
       update()
     }
@@ -123,6 +117,39 @@ function add(items:(File|string)[]){
   el('count').textContent=String(clips.length)
   if(first<clips.length)select(first)
   else status('请选择视频文件')
+}
+function resetSelection(){
+  selected=-1
+  ready=false
+  video.pause()
+  video.removeAttribute('src')
+  video.load()
+  marks=shared
+  effects=defaults.effects
+  input('local').checked=false
+  input('local').disabled=true
+  el('frame').hidden=true
+  bands.style.setProperty('--play','0%')
+  el('empty').hidden=false
+  el('info').textContent=''
+  el('bitrate').textContent='源码率 —'
+  el('now').textContent=el('end').textContent='00:00'
+  input('seek').value='0'
+  status('')
+  refresh()
+  edit(0)
+}
+el('clearList').onclick=async()=>{
+  const message='确定清空视频列表？不会删除原文件。'
+  if(busy||!(desktop?await askConfirm(message):window.confirm(message))||busy)return
+  persist()
+  for(const clip of clips)if(!clip.path)URL.revokeObjectURL(clip.url)
+  clips.length=0
+  el('list').replaceChildren()
+  el('count').textContent='0'
+  input('files').value=''
+  resetSelection()
+  update()
 }
 el('empty').onclick=el('add').onclick=async()=>{
   if(!desktop)return input('files').click()
@@ -190,7 +217,7 @@ function draw(){
   if(!ready)return
   const {width,height}=canvas,t=video.currentTime
   ctx.clearRect(0,0,width,height)
-  preview(ctx,video,effects)
+  preview(ctx,video,{...effects,track:clips[selected]?.track??undefined})
   if(draft){
     ctx.strokeStyle='#73e3c3'
     ctx.lineWidth=3
@@ -380,7 +407,7 @@ bands.onpointerdown=e=>{
 }
 function switchPage(i:number){
   page=i
-  boxMode(false)
+  boxMode(i===1)
   ;['addPage','removePage','subPage'].forEach((id,j)=>{
     el(id).hidden=i!==j
     el('pages').children[j].classList.toggle('active',i===j)
@@ -466,7 +493,10 @@ function state(i:number,s?:string){
 }
 input('local').onchange=()=>{
   const c=clips[selected]
-  c.project=input('local').checked?{marks:shared.map(copyMark),effects:structuredClone(defaults.effects)}:defaults
+  if(!input('local').checked){
+    try{localStorage.removeItem(c.key)}catch(e){report(e)}
+  }
+  c.project=input('local').checked?loadProject(c.key)??{marks:shared.map(copyMark),effects:structuredClone(defaults.effects)}:defaults
   marks=c.project.marks
   effects=c.project.effects
   persist()
@@ -609,9 +639,27 @@ el('openExport').onclick=async()=>{
   try{await invoke('open_export_folder',{path:lastExportDir})}
   catch(e){report('无法打开导出文件夹 · '+String(e))}
 }
+let audio:AudioContext|undefined
+function notifyCompletion(){
+  getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(console.warn)
+  if(!audio)return
+  const start=audio.currentTime
+  const tone=audio.createOscillator(),volume=audio.createGain()
+  tone.frequency.value=880
+  volume.gain.setValueAtTime(0,start)
+  volume.gain.linearRampToValueAtTime(.12,start+.02)
+  volume.gain.exponentialRampToValueAtTime(.001,start+.38)
+  tone.connect(volume).connect(audio.destination)
+  tone.start(start)
+  tone.stop(start+.4)
+}
 async function run(batch:boolean){
   if(!desktop)return status('请在 Tauri 桌面版中导出')
   if(busy)return
+  try{
+    audio??=new AudioContext()
+    audio.resume().catch(console.warn)
+  }catch(e){console.warn(e)}
   busy=true
   video.pause()
   const panels=document.querySelectorAll<HTMLElement>('aside,main,footer')
@@ -636,7 +684,9 @@ async function run(batch:boolean){
         const {w,h,duration}=await metadata(clip.url)
         const job=clip.project
         const overlays=exportLayers(job.marks,w,h)
-        const {regions,style,track,keep}=job.effects
+        await clip.lookup
+        const {track}=clip
+        const {regions,style,keep}=job.effects
         const ass=track?.ass&&keep
         const subtitle=track?{ass,data:ass?track.raw:track.srt,style}:null
         const masks=regions.map(r=>{
@@ -661,6 +711,7 @@ async function run(batch:boolean){
       }catch(e){failed++;state(i,'失败 · '+String(e));if(!batch)report(e)}
       finally{off?.();progress.value=++done*100/jobs.length}
     }
+    try{notifyCompletion()}catch(e){console.warn(e)}
     if(batch)status('成功 '+(done-failed)+'，失败 '+failed+' · '+dest)
     else if(!failed)status('导出完成 100%　'+dest)
   }catch(e){report(e)}
@@ -678,6 +729,7 @@ let boxing=false,draft:{x:number,y:number,w:number,h:number}|undefined
 let region:Region|undefined
 function boxMode(on:boolean){
   boxing=on
+  el('box').classList.toggle('active',on)
   draft=undefined
   canvas.style.cursor=on?'crosshair':'move'
   el('box').textContent=on?'拖动框选 · 点击取消':'＋ 在画面上框选'
@@ -716,15 +768,17 @@ el('erase').onclick=()=>{effects.regions.splice(+input('regions').value,1);showR
 el('interval').onclick=()=>addRange(region!.ranges,'times')
 input('family').innerHTML=input('font').innerHTML
 function syncStyle(){
+  const track=clips[selected]?.track
+  input('subpick').disabled=selected<0
   for(const [key,value] of Object.entries(effects.style))input(key).value=String(value)
-  el('subpick').textContent=effects.track?.name||'导入 SRT / ASS'
-  el('clearSub').hidden=!effects.track
-  el('original').hidden=!effects.track?.ass
+  el('subpick').textContent=track?.name||'导入 SRT / ASS'
+  el('clearSub').hidden=!track
+  el('original').hidden=!track?.ass
   input('keep').checked=effects.keep
-  ;(el('style') as HTMLFieldSetElement).disabled=!!effects.track?.ass&&effects.keep
+  ;(el('style') as HTMLFieldSetElement).disabled=!!track?.ass&&effects.keep
   draw()
 }
-function refresh(){boxMode(false);showRegion();syncStyle()}
+function refresh(){boxMode(page===1);showRegion();syncStyle()}
 el('style').oninput=e=>{
   const f=e.target as HTMLInputElement
   Object.assign(effects.style,{[f.id]:f.type==='number'?Math.min(+f.max,Math.max(+f.min,+f.value)):f.value})
@@ -732,19 +786,24 @@ el('style').oninput=e=>{
 }
 el('style').onchange=syncStyle
 input('keep').onchange=()=>{effects.keep=input('keep').checked;syncStyle()}
-el('clearSub').onclick=()=>{effects.track=undefined;syncStyle()}
+el('clearSub').onclick=()=>{clips[selected].track=null;syncStyle()}
 el('subpick').onclick=()=>input('subfile').click()
+const stem=(name:string)=>name.replace(/\.[^.]+$/,'').toLowerCase()
 input('subfile').onchange=async()=>{
-  const file=input('subfile').files?.[0],target=effects
-  if(!file)return
+  const files=Array.from(input('subfile').files!)
+  const current=clips[selected]
   input('subfile').value=''
-  try{
-    const raw=await file.text()
-    if(target!==effects||busy)return
-    target.track=parseTrack(file.name,raw)
-    syncStyle()
-    persist()
-  }catch(e){report(e)}
+  for(const file of files){
+    try{
+      const track=parseTrack(file.name,await file.text())
+      if(busy)return
+      const targets=clips.filter(c=>stem(c.name)===stem(file.name))
+      if(!targets.length&&files.length===1&&current)targets.push(current)
+      for(const clip of targets)clip.track=track
+      if(targets.length)status('已匹配 '+targets.map(c=>c.name).join('、'))
+      syncStyle()
+    }catch(e){report(e)}
+  }
 }
 input('quality').onchange=()=>el('rateBox').hidden=input('quality').value!=='custom'
 video.onloadeddata=draw
@@ -856,7 +915,7 @@ function snapshot(project:Project):Snapshot{
 const pendingImages=new WeakMap<Mark,string>()
 function hydrate(data:Snapshot):Project{
   const {marks:items,effects}=data
-  if(effects.track?.ass)effects.track=parseTrack(effects.track.name,effects.track.raw)
+  effects.track=undefined
   validate({name:'当前',kind:'marks',marks:items,regions:effects.regions})
   validate({name:'当前',kind:'style',style:effects.style})
   const marks=items.map(({image,...fields})=>{
@@ -886,22 +945,22 @@ async function decodeEmbedded(src:string){
   return img
 }
 el('warning').onclick=()=>el('warning').hidden=true
-function loadProject(key:string):Project{
+function loadProject(key:string):Project|undefined{
   try{
     const raw=localStorage.getItem(key)
     if(raw){
       const data=JSON.parse(raw)
-      return data.shared===true?defaults:hydrate(data)
+      return data.shared===true?undefined:hydrate(data)
     }
   }catch(e){report(e)}
-  return emptyProject()
+  return undefined
 }
 function persist(){
   const omitDialogue=(key:string,value:unknown)=>key==="dialogue"?undefined:value
   try{
     const clip=clips[selected]
-    if(clip)
-      localStorage.setItem(clip.key,JSON.stringify(clip.project===defaults?{shared:true}:snapshot(clip.project),omitDialogue))
+    if(clip&&clip.project!==defaults)
+      localStorage.setItem(clip.key,JSON.stringify(snapshot(clip.project),omitDialogue))
     localStorage.setItem(projectKey,JSON.stringify({
       ...snapshot(defaults),quality:input('quality').value,rate:input('rate').value
     },omitDialogue))

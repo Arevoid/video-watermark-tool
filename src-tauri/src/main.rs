@@ -293,11 +293,36 @@ fn open_export_folder(path: PathBuf) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+async fn find_subtitle(path: PathBuf) -> Option<(String, String)> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let stem = path.file_stem()?.to_str()?.to_lowercase();
+        let mut ass = None;
+        for entry in fs::read_dir(path.parent()?).ok()?.flatten() {
+            let file = entry.path();
+            let ext = file.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+            if !matches!(ext.as_str(), "srt" | "ass")
+                || file.file_stem().and_then(|s| s.to_str()).map(str::to_lowercase).as_ref() != Some(&stem)
+                || !entry.file_type().is_ok_and(|t| t.is_file()) {
+                continue;
+            }
+            if let Ok(raw) = fs::read_to_string(&file) {
+                let track = (entry.file_name().to_string_lossy().into_owned(), raw);
+                if ext == "srt" {
+                    return Some(track);
+                }
+                ass = Some(track);
+            }
+        }
+        ass
+    }).await.ok().flatten()
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
-        .invoke_handler(tauri::generate_handler![scan_videos, watermark_image, video_size, export_video, save_presets, open_export_folder])
+        .invoke_handler(tauri::generate_handler![find_subtitle, scan_videos, watermark_image, video_size, export_video, save_presets, open_export_folder])
         .run(tauri::generate_context!())
         .expect("启动映印失败");
 }
