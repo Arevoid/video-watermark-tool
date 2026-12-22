@@ -6,7 +6,7 @@ export function createMark(){
     mode:'static', speed:120, direction:'++', ranges:[] as number[][]
   }
 }
-export type Mark=ReturnType<typeof createMark>
+export type Mark=ReturnType<typeof createMark>&{path?:string}
 export const copyMark=(m:Mark)=>({...m,ranges:m.ranges.map(r=>[...r])})
 
 // Rasterize once per style and resolution. Position, time and direction only affect composition.

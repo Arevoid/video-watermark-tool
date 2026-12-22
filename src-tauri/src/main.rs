@@ -223,11 +223,60 @@ async fn export_video(app: tauri::AppHandle, input: PathBuf, output: PathBuf, ov
     Err(format!("导出失败：{error}"))
 }
 
+#[tauri::command]
+async fn scan_videos(app: tauri::AppHandle, paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        let scope = app.asset_protocol_scope();
+        let mut stack: Vec<_> = paths.into_iter().rev().collect();
+        let mut videos = Vec::new();
+        while let Some(path) = stack.pop() {
+            let Ok(meta) = path.symlink_metadata() else { continue };
+            if meta.is_symlink() { continue }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if meta.file_attributes() & 0x400 != 0 && meta.is_dir() { continue }
+            }
+            if meta.is_dir() {
+                if let Ok(entries) = fs::read_dir(path) {
+                    let mut children: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+                    children.sort();
+                    stack.extend(children.into_iter().rev());
+                }
+            } else if meta.is_file() {
+                let ext = path.extension().and_then(|s| s.to_str()).unwrap_or_default();
+                if ["mp4","mkv","mov","avi","webm","flv","ts","m4v"].iter()
+                    .any(|v| ext.eq_ignore_ascii_case(v)) && scope.allow_file(&path).is_ok()
+                {
+                    videos.push(path);
+                }
+            }
+        }
+        videos
+    }).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn watermark_image(path: PathBuf) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ext = path.extension().and_then(|s| s.to_str()).unwrap_or_default();
+        let mime = match ext.to_ascii_lowercase().as_str() {
+            "png" => "png",
+            "jpg" | "jpeg" => "jpeg",
+            "webp" => "webp",
+            _ => return Err("不支持的图片类型".to_string()),
+        };
+        let data = fs::read(path).map_err(|e| e.to_string())?;
+        Ok(format!("data:image/{mime};base64,{}", STANDARD.encode(data)))
+    }).await.map_err(|e| e.to_string())?
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
-        .invoke_handler(tauri::generate_handler![video_size, export_video, save_presets])
+        .invoke_handler(tauri::generate_handler![scan_videos, watermark_image, video_size, export_video, save_presets])
         .run(tauri::generate_context!())
         .expect("启动映印失败");
 }

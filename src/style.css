@@ -39,8 +39,6 @@ nav input{margin:0;min-width:0}
 #export{background:var(--accent);color:#102a25;width:150px;font-weight:bold;flex-shrink:0}
 footer small{white-space:nowrap}
 [hidden]{display:none!important}
-#local{display:inline;width:auto;margin:0}
-.actions,#motion,#ranges .pair{margin:10px 0}
 .pair>*{min-width:0}
 #ranges input{margin:0;min-width:0}
 #ranges button{width:34px}
@@ -48,11 +46,6 @@ footer small{white-space:nowrap}
 #list button{height:auto}
 #list small{display:block;color:var(--accent);margin-top:5px;overflow:hidden;text-overflow:ellipsis}
 .invalid input{outline:1px solid #ff8888}
-#local{height:auto;padding:0}
-details{border-top:1px solid #343944;padding:12px 0}
-summary{cursor:pointer;color:var(--accent)}
-details button,details .pair{margin-top:8px}
-details button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px}
 fieldset{border:none;padding:0;margin:0;min-width:0}
 fieldset:disabled{opacity:.45}
 #keep,#quality,#rate,#rateBox{width:auto;height:auto;margin:0;display:inline}
@@ -63,11 +56,6 @@ fieldset:disabled{opacity:.45}
 .deleteClip{display:none;position:absolute;right:3px;top:9px;padding:4px 6px;font-size:19px;color:#ffa9a9}
 #list button:hover .deleteClip,#list button:focus .deleteClip{display:block}
 #anchors{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
-#anchors button,.typePanel button,.typePanel input:not([type=range]),.typePanel select{margin:0;padding:4px;height:29px;font-size:12px;min-width:0}
-.typePanel>div{display:grid;grid-template-columns:1fr 60px 50px;gap:5px;margin:6px 0;align-items:center;font-size:12px}
-.typePanel>div:nth-child(2){grid-template-columns:repeat(3,1fr)}
-.typePanel label{margin:0;min-width:0}
-#textBox>label{margin-bottom:7px}
 #timeline{flex:1;min-width:0;position:relative}
 #bands{position:relative;margin:0 8px;height:21px;touch-action:none;user-select:none}
 .band{position:absolute;top:1px;height:19px;min-width:6px;background:#54779f;border-radius:4px;cursor:grab;opacity:.8}
@@ -85,3 +73,42 @@ footer{gap:9px;padding:0 12px}
 .band.narrow i{left:-8px}
 .band.narrow i+i{left:auto;right:-8px}
 #seek{height:16px}
+
+body{grid-template-columns:190px minmax(0,1fr) 330px}
+#props{padding:12px;display:flex;flex-direction:column;gap:10px}
+#props section{flex:1;overflow:auto;min-height:0}
+#props .pair,#props .format,#editor>.tabs,#layers{gap:5px;margin:6px 0}
+#props :is(input,button,select){min-width:0;margin:0;padding:4px;height:30px;font-size:13px}
+#props input[type=range]{height:18px;padding:0}
+#props label{margin:5px 0;font-size:12px}
+#props span{white-space:nowrap;font-size:12px;color:#adb6c8}
+#props .icon,#props :is(#textTab,#imageTab){flex:0 0 28px}
+#props #local{appearance:none;display:inline-block;vertical-align:middle;width:32px;height:18px;border-radius:20px;cursor:pointer}
+#local:before{content:"";display:block;background:white;width:10px;height:10px;border-radius:100%}
+#local:checked{background:#258972}
+#local:checked:before{transform:translateX(14px)}
+#local:disabled{opacity:.45}
+#bottom{border-top:1px solid #383d48}
+#layers{max-height:112px;overflow:auto}
+#layers .pair{border-radius:6px}
+#layers button{background:transparent}
+#layers button:hover{background:#ffffff12}
+#layers button:first-child,#subpick{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#props #modes button{font-size:19px}
+#anchors{flex:0 0 92px}
+#props #anchors button{height:25px}
+#props .sliders,#textBox,#imageBox{flex:1;min-width:0}
+.format{display:grid;grid-template-columns:1fr 55px 30px repeat(3,26px)}
+#props #bold{font-weight:bold}
+#italic{font-style:italic}
+#underline{text-decoration:underline}
+#props .pair label:has(input[type=number]){display:flex;align-items:center;gap:5px;white-space:nowrap}
+#drop{position:fixed;inset:8px;z-index:999;background:#111920ed;display:grid;place-items:center;color:var(--accent);font-size:24px;border:3px dashed;border-radius:16px;pointer-events:none}
+#props #warning{height:auto;color:#ffc78a;overflow-wrap:anywhere}
+#velocity,#direction{flex:0 0 70px}
+#props #keep{height:auto;vertical-align:middle}
+#props #regions,#props #style{margin-top:10px}
+#props #style .pair{margin:0}
+#props #style input[type=color]{width:100%}
+#props #naming button{flex:0 0 96px}
+#props #layers button:first-child{padding-left:9px}
