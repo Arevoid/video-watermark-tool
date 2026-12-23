@@ -10,7 +10,7 @@ export type Region={x:number,y:number,w:number,h:number,effect:string,fill:strin
 function seconds(value:string){
   return value.trim().replace(',','.').split(':').reduce((sum,n)=>sum*60+Number(n),0)
 }
-function stamp(t:number){
+export function stamp(t:number){
   const ms=Math.round(t*1000)
   return [Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60]
     .map(v=>String(v).padStart(2,'0')).join(':')+','+String(ms%1000).padStart(3,'0')
@@ -110,4 +110,21 @@ export function preview(ctx:CanvasRenderingContext2D,video:HTMLVideoElement,{reg
     ctx.fillText(text,W/2,y,W)
   })
   ctx.restore()
+}
+
+export function retime(track:ReturnType<typeof parseTrack>,ass:boolean,map:(a:number,b:number)=>number[][]){
+  let count=0
+  if(!ass)return track.cues.flatMap(c=>map(c.start,c.end).map(([a,b])=>
+    [++count,stamp(a)+' --> '+stamp(b),c.text].join('\n'))).join('\n\n')
+  const clock=(t:number)=>stamp(Math.round(t*100)/100).replace(',','.').slice(0,-1).replace(/^0/,'')
+  const data=track.raw.split(/\r?\n/).flatMap(line=>{
+    if(!/^Dialogue:/i.test(line))return [line]
+    const [prefix,a,b,...rest]=line.split(',')
+    if(!a||!b)return []
+    return map(seconds(a),seconds(b)).map(([x,y])=>{
+      count++
+      return [prefix,clock(x),clock(y),...rest].join(',')
+    })
+  }).join('\n')
+  return count?data:''
 }

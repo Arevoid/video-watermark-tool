@@ -1,3 +1,5 @@
+import {edges,valid,timeline,type Segment} from './trim'
+import {retime,stamp} from './effects'
 import {validate,restore,type Preset} from './presets'
 import {settings,preview,parseTrack,type Region} from './effects'
 import {convertFileSrc,invoke,isTauri} from '@tauri-apps/api/core'
@@ -20,12 +22,12 @@ const shared:Mark[]=defaults.marks
 let effects=defaults.effects
 let marks=shared,index=0,mark=marks[0] 
 const formats=['mp4','mov','webm','m4v','mkv','avi','flv','ts']
-const clips:{name:string,url:string,path?:string,bytes?:number,key:string,track?:ReturnType<typeof parseTrack>|null,lookup?:Promise<void>,project:typeof defaults,state?:string}[]=[]
+const clips:{cuts?:Segment[],history?:Segment[][],choice?:number,name:string,url:string,path?:string,bytes?:number,key:string,track?:ReturnType<typeof parseTrack>|null,lookup?:Promise<void>,project:typeof defaults,state?:string}[]=[]
 let selected=-1,ready=false,busy=false
 const status=(s:unknown)=>el('status').textContent=String(s)
 const report=(e:unknown)=>{status(e)}
 function update(){
-  input('play').disabled=input('seek').disabled=!ready
+  input('play').disabled=!ready
   input('export').disabled=busy||!ready
   input('clearList').disabled=input('batch').disabled=busy||!clips.length
   el('play').textContent=video.paused?'▶':'Ⅱ'
@@ -51,9 +53,8 @@ function select(i:number){
   if(selected>=0)persist()
   ready=false
   estimate()
-  el('bands').style.setProperty('--play','0%')
-  input('seek').value='0'
   selected=i
+  renderCuts()
   matchSubtitle(clips[i])
   marks=clips[i].project.marks
   effects=clips[i].project.effects
@@ -121,6 +122,7 @@ function add(items:(File|string)[]){
 function resetSelection(){
   selected=-1
   ready=false
+  renderCuts()
   video.pause()
   video.removeAttribute('src')
   video.load()
@@ -129,12 +131,10 @@ function resetSelection(){
   input('local').checked=false
   input('local').disabled=true
   el('frame').hidden=true
-  bands.style.setProperty('--play','0%')
   el('empty').hidden=false
   el('info').textContent=''
   estimate()
   el('now').textContent=el('end').textContent='00:00'
-  input('seek').value='0'
   status('')
   refresh()
   edit(0)
@@ -180,15 +180,19 @@ function estimate(){
   const rate=input('rate').valueAsNumber
   const bands:Record<string,number[]>={high:[8000,16000],balanced:[4000,8000],fast:[2000,4000]}
   const rates=bands[quality]??(input('rate').value&&input('rate').validity.valid?[rate*.9,rate*1.1]:[])
-  const sizes=rates.map(r=>Math.max(.01,+(video.duration*r/8000).toFixed(2)))
+  const parts=clips[selected]?.cuts
+  const duration=parts?timeline(parts).length:video.duration
+  const sizes=rates.map(r=>Math.max(.01,+(duration*r/8000).toFixed(2)))
   el('estimate').textContent=source+' ➜ '+(ready&&sizes.length?'约 '+sizes.join('–')+' MB':'—')
-  el('metadata').textContent=ready?'MP4 · '+canvas.width+'×'+canvas.height+' · '+time(video.duration):'MP4 · — · —'
+  el('metadata').textContent=ready?'MP4 · '+canvas.width+'×'+canvas.height+' · '+time(duration):'MP4 · — · —'
 }
 video.onloadedmetadata=()=>{
   canvas.width=video.videoWidth
   canvas.height=video.videoHeight
   if(!canvas.width||!Number.isFinite(video.duration))return status('无法读取视频信息')
   ready=true
+  initCuts(clips[selected],video.duration)
+  renderCuts()
   paintBands()
   const clip=clips[selected]
   const size=clip.path?invoke<number>('video_size',{path:clip.path}):Promise.resolve(clip.bytes)
@@ -216,12 +220,10 @@ video.onerror=()=>{
 video.onplay=video.onpause=update
 el('play').onclick=()=>video.paused?video.play().catch(report):video.pause()
 video.ontimeupdate=()=>{
+  moveHead()
   draw()
   el('now').textContent=time(video.currentTime)
-  input('seek').value=String(video.currentTime/video.duration||0)
-  el('bands').style.setProperty('--play',input('seek').valueAsNumber*100+'%')
 }
-input('seek').oninput=()=>video.currentTime=input('seek').valueAsNumber*video.duration
 
 const ctx=canvas.getContext('2d')!
 let hits:{index:number,x:number,y:number,w:number,h:number,scale:number}[]=[]
@@ -236,21 +238,20 @@ function draw(){
     ctx.strokeRect(draft.x,draft.y,draft.w,draft.h)
   }
   hits=[]
+  const outputTime=clips[selected]?.cuts?.reduce((sum,s)=>s.deleted?sum:sum+Math.max(0,Math.min(t,s.b)-s.a),0)??t
   for(const l of layers(marks,width,height,clips[selected])){
     if(!l||l.ranges.length&&!l.ranges.some(([a,b])=>t>=a&&t<=b))continue
-    const x=coordinate(l.x,t),y=coordinate(l.y,t)
+    const x=coordinate(l.x,outputTime),y=coordinate(l.y,outputTime)
     ctx.drawImage(l.tile,x,y)
     hits.unshift({index:l.index,scale:l.scale,x,y,w:l.tile.width,h:l.tile.height})
   }
+  const hit=editBox()
   if(page===1&&region){
-    const {x,y,w,h}=region
-    ctx.save()
-    ctx.strokeStyle='#73e3c3'
-    ctx.lineWidth=2*pixel()
-    ctx.strokeRect(x*width,y*height,w*width,h*height)
-    ctx.restore()
+    const {x,y,w,h}=maskPixels(region,width,height)
+    const label=`X ${x}　Y ${y}　宽 ${w}　高 ${h} px`
+    const output=el('regionSize')
+    if(output.textContent!==label)output.textContent=label
   }
-  const hit=selection()
   if(hit){
     ctx.save()
     ctx.lineWidth=pixel()
@@ -268,23 +269,75 @@ function draw(){
 type Hit=typeof hits[number]
 const pixel=()=>canvas.width/Math.max(1,canvas.getBoundingClientRect().width)
 const selection=()=>page===0?hits.find(h=>h.index===index):undefined
-function corners(h:Hit){
+function maskPixels(r:Region,w:number,h:number){
+  const x=Math.floor(r.x*w),y=Math.floor(r.y*h)
+  return {x,y,w:Math.max(1,Math.min(w,Math.ceil((r.x+r.w)*w))-x),
+    h:Math.max(1,Math.min(h,Math.ceil((r.y+r.h)*h))-y)}
+}
+function editBox(){
+  if(page!==1||!region)return selection()
+  return {x:region.x*canvas.width,y:region.y*canvas.height,
+    w:region.w*canvas.width,h:region.h*canvas.height}
+}
+function corners(h:Pick<Hit,'x'|'y'|'w'|'h'>){
   return [0,1,2,3].map(i=>{
     const sx=i&1?1:-1,sy=i&2?1:-1
     return {sx,sy,x:h.x+(sx>0?h.w:0),y:h.y+(sy>0?h.h:0)}
   })
 }
 function handle(x:number,y:number){
-  const hit=selection()
+  const hit=editBox()
   if(!hit)return
   const distance=(c:{x:number,y:number})=>Math.hypot(x-c.x,y-c.y)
   const corner=corners(hit).sort((a,b)=>distance(a)-distance(b))[0]
-  if(distance(corner)<=9*pixel())return corner
+  const radius=page===1?Math.min(9*pixel(),Math.hypot(hit.w,hit.h)*.35):9*pixel()
+  if(distance(corner)<=radius)return corner
+}
+function regionAt(x:number,y:number){
+  const u=x/canvas.width,v=y/canvas.height
+  const inside=(r:Region)=>u>=r.x&&u<=r.x+r.w&&v>=r.y&&v<=r.y+r.h
+  if(region&&inside(region))return region
+  for(let i=effects.regions.length-1;i>=0;i--){
+    if(inside(effects.regions[i]))return effects.regions[i]
+  }
+}
+function editRegion(e:PointerEvent,x:number,y:number){
+  const corner=handle(x,y)
+  const target=corner?region:regionAt(x,y)
+  if(!target)return
+  video.pause()
+  if(target!==region)showRegion(effects.regions.indexOf(target))
+  const {width,height}=canvas
+  const start={...target}
+  function axis(pos:number,size:number,delta:number,side:number,length:number){
+    if(!side)return [Math.max(0,Math.min(1-size,pos+delta)),size]
+    const min=Math.min(size,2/length)
+    if(side>0)return [pos,Math.min(1-pos,Math.max(min,size+delta))]
+    const end=pos+size
+    const left=Math.max(0,Math.min(end-min,pos+delta))
+    return [left,end-left]
+  }
+  resize=ev=>{
+    const [px,py]=point(ev)
+    const [left,w]=axis(start.x,start.w,(px-x)/width,corner?.sx??0,width)
+    const [top,h]=axis(start.y,start.h,(py-y)/height,corner?.sy??0,height)
+    Object.assign(target,{x:left,y:top,w,h})
+    draw()
+  }
+  canvas.setPointerCapture(e.pointerId)
 }
 let resize:((e:PointerEvent)=>void)|undefined
 canvas.onlostpointercapture=()=>resize=undefined
 let frame=0
 function animate(){
+  const parts=clips[selected]?.cuts
+  if(ready&&parts&&!video.paused&&!video.seeking){
+    const t=video.currentTime
+    const next=parts.find(s=>!s.deleted&&s.b>t)
+    if(!next){video.pause();video.currentTime=video.duration}
+    else if(next.a>t)video.currentTime=next.a
+  }
+  moveHead()
   draw()
   if(!video.paused)frame=requestAnimationFrame(animate)
 }
@@ -296,12 +349,14 @@ function point(e:PointerEvent){
 }
 let dx=0,dy=0
 canvas.onpointerdown=e=>{
+  if(!e.isPrimary||e.button!==0)return
   const [x,y]=point(e)
   if(boxing){
     draft={x,y,w:0,h:0}
     canvas.setPointerCapture(e.pointerId)
     return
   }
+  if(page===1)return editRegion(e,x,y)
   const corner=handle(x,y)
   const box=selection()
   if(corner&&box){
@@ -344,8 +399,9 @@ canvas.onpointerdown=e=>{
 canvas.onpointermove=e=>{
   if(!canvas.hasPointerCapture(e.pointerId)){
     const [x,y]=point(e)
+    if(boxing){canvas.style.cursor='crosshair';return}
     const c=handle(x,y)
-    canvas.style.cursor=c?(c.sx===c.sy?'nwse-resize':'nesw-resize'):''
+    canvas.style.cursor=c?(c.sx===c.sy?'nwse-resize':'nesw-resize'):page===1?(regionAt(x,y)?'move':'default'):''
     return
   }
   if(resize)return resize(e)
@@ -412,13 +468,14 @@ function paintBands(id=lane,choice=active){
   lane=id
   const host=el('bands')
   host.replaceChildren()
+  host.hidden=page>=2||!ready||!(id==='times'?region:mark)
   const pairs=(id==='times'?region:mark)?.ranges??[]
   active=Math.max(0,Math.min(choice,pairs.length-1))
   const rows=el(id).children
   for(const name of ['times','ranges'])
     Array.from(el(name).children).forEach((row,i)=>row.classList.toggle('chosen',name===id&&i===active))
   const d=video.duration
-  if(page===2||!ready||!d)return
+  if(page>=2||!ready||!d)return
   pairs.forEach((pair,i)=>{
     const [a,b]=pair
     if(!(a>=0&&b>a&&a<d))return
@@ -432,12 +489,20 @@ function paintBands(id=lane,choice=active){
     host.append(bar)
     bar.onpointerdown=e=>{
       e.preventDefault()
+      if(busy||e.button!==0)return
       const left=e.target===bar.firstChild,right=e.target===bar.lastChild
       const width=host.clientWidth
       host.setPointerCapture(e.pointerId)
       paintBands(id,i)
+      let dragged=false
+      host.onpointerup=ev=>{
+        if(!dragged&&!left&&!right&&ev.pointerId===e.pointerId)
+          video.currentTime=d*Math.max(0,Math.min(1,(ev.clientX-host.getBoundingClientRect().left)/width))
+      }
       host.onpointermove=ev=>{
         if(!host.hasPointerCapture(e.pointerId)||ev.pointerId!==e.pointerId)return
+        if(!dragged&&Math.abs(ev.clientX-e.clientX)<3)return
+        dragged=true
         const delta=(ev.clientX-e.clientX)*d/width
         const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,+v.toFixed(3)))
         const end=Math.min(d,b),gap=Math.min(.01,end-a)
@@ -451,15 +516,29 @@ function paintBands(id=lane,choice=active){
         paintBands(id,i)
         draw()
       }
-      host.onlostpointercapture=()=>host.onpointermove=null
+      host.onlostpointercapture=()=>{host.onpointermove=host.onpointerup=null}
     }
   })
+}
+const seekBar=el('timeline')
+seekBar.onpointerdown=e=>{
+  if(!ready||busy||e.button!==0||bands.contains(e.target as Node))return
+  seekBar.setPointerCapture(e.pointerId)
+  const rect=seekBar.getBoundingClientRect()
+  const seek=(ev:PointerEvent)=>{
+    if(ev.pointerId!==e.pointerId||busy||!ready)return
+    video.currentTime=video.duration*Math.max(0,Math.min(1,(ev.clientX-rect.left)/rect.width))
+    moveHead()
+  }
+  seek(e)
+  seekBar.onpointermove=seek
+  seekBar.onlostpointercapture=()=>seekBar.onpointermove=null
 }
 const bands=el('bands')
 bands.title='在空白处拖选时段，拖动两端调整范围'
 bands.onpointerdown=e=>{
   const target=(lane==='times'?region:mark)?.ranges
-  if(page===2||!ready||!target||e.target!==bands||e.button!==0)return
+  if(busy||page>=2||!ready||!target||e.target!==bands||e.button!==0)return
   const rect=bands.getBoundingClientRect()
   const seconds=(x:number)=>Math.max(0,Math.min(video.duration,+((x-rect.left)/rect.width*video.duration).toFixed(3)))
   const start=seconds(e.clientX)
@@ -479,9 +558,10 @@ bands.onpointerdown=e=>{
   bands.onlostpointercapture=()=>{bands.onpointermove=bands.onpointerup=null}
 }
 function switchPage(i:number){
+  el("bottom").hidden=i===3
   page=i
-  boxMode(i===1)
-  ;['addPage','removePage','subPage'].forEach((id,j)=>{
+  boxMode(i===1&&!effects.regions.length)
+  ;['addPage','removePage','subPage','trimPage'].forEach((id,j)=>{
     el(id).hidden=i!==j
     el('pages').children[j].classList.toggle('active',i===j)
   })
@@ -764,27 +844,29 @@ async function run(batch:boolean){
         status('正在导出 '+(done+1)+' / '+jobs.length)
         const output=outputs[done]
         const {w,h,duration}=await metadata(clip.url)
+        const cut=timeline(initCuts(clip,duration))
+        const cuts=clip.cuts!.some(s=>s.deleted)?cut.keep:[]
         const job=clip.project
         const overlays=exportLayers(job.marks,w,h)
         await clip.lookup
         const {track}=clip
         const {regions,style,keep}=job.effects
         const ass=track?.ass&&keep
-        const subtitle=track?{ass,data:ass?track.raw:track.srt,style}:null
+        const data=track?(cuts.length?retime(track,!!ass,cut.map):ass?track.raw:track.srt):''
+        const subtitle=data?{ass,data,style}:null
         const masks=regions.map(r=>{
           if(r.ranges.some(([a,b])=>!Number.isFinite(a+b)||a<0||b<=a))throw Error('遮盖时间段无效')
-          const x=Math.floor(r.x*w),y=Math.floor(r.y*h)
-          return {...r,x,y,w:Math.max(1,Math.min(w,Math.ceil((r.x+r.w)*w))-x),h:Math.max(1,Math.min(h,Math.ceil((r.y+r.h)*h))-y)}
+          return {...r,...maskPixels(r,w,h)}
         })
         const quality=input('quality').value
         const rate=quality==='custom'?input('rate').valueAsNumber:8000
         if(!Number.isInteger(rate)||rate<1||rate>500000)throw Error('码率范围为 1–500000 千比特每秒')
         off=await listen<[string,number]>('export-progress',({payload:[codec,seconds]})=>{
-          const pct=Math.min(99,Math.floor(seconds/duration*100))
+          const pct=Math.min(99,Math.floor(seconds/cut.length*100))
           progress.value=(done*100+pct)/jobs.length
           state(i,codec+' · '+pct+'%')
         })
-        await invoke('export_video',{input:clip.path,output,overlays,masks,subtitle,quality,rate})
+        await invoke('export_video',{input:clip.path,output,cuts,overlays:cuts.length?cut.timed(overlays):overlays,masks:cuts.length?cut.timed(masks):masks,subtitle,quality,rate})
         try{
           lastExportDir=dest
           localStorage.setItem(exportDirKey,lastExportDir)
@@ -831,6 +913,7 @@ canvas.onpointerup=()=>{
 }
 function showRegion(i=0){
   region=effects.regions[i]
+  if(region&&boxing)boxMode(false)
   const items=effects.regions
   el('regions').replaceChildren(...items.map((item,j)=>{
     const row=document.createElement('div')
@@ -876,7 +959,7 @@ function syncStyle(){
   ;(el('style') as HTMLFieldSetElement).disabled=!!track?.ass&&effects.keep
   draw()
 }
-function refresh(){boxMode(page===1);showRegion();syncStyle()}
+function refresh(){boxMode(page===1&&!effects.regions.length);showRegion();syncStyle()}
 el('style').oninput=e=>{
   const f=e.target as HTMLInputElement
   Object.assign(effects.style,{[f.id]:f.type==='number'?Math.min(+f.max,Math.max(+f.min,+f.value)):f.value})
@@ -1093,3 +1176,221 @@ for(const event of ['click','input','change','pointerup','pointercancel']){
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)persist()})
 window.addEventListener('pagehide',persist)
+
+function initCuts(c:Clip,d:number){
+  if(!c.cuts){
+    try{
+      const saved=JSON.parse(localStorage.getItem(c.key+'.cuts')||'null')
+      if(valid(saved,d))c.cuts=saved
+    }catch(e){report(e)}
+  }
+  return c.cuts??=edges(d)
+}
+function changeCuts(c:Clip,next:Segment[],choice=0,undo=false){
+  if(!next.some(s=>!s.deleted))return status('至少保留一个片段')
+  if(!undo){
+    const history=c.history??=[]
+    history.push(c.cuts!)
+    if(history.length>50)history.shift()
+  }
+  c.cuts=next
+  c.choice=choice
+  try{localStorage.setItem(c.key+'.cuts',JSON.stringify(next))}catch(e){report(e)}
+  if(c===clips[selected])renderCuts()
+}
+function splitAt(i?:number){
+  const c=clips[selected],parts=c?.cuts
+  if(!parts||!ready)return
+  const t=video.currentTime
+  const j=parts.findIndex(s=>t>s.a&&t<s.b)
+  if(j<0||i!==undefined&&i!==j)return status('请将播放头移到片段内部')
+  const next=parts.slice()
+  next.splice(j,1,{...parts[j],b:t},{...parts[j],a:t})
+  changeCuts(c,next,j+1)
+}
+function toggleCut(c:Clip,i:number){
+  changeCuts(c,c.cuts!.map((s,j)=>i===j?{...s,deleted:!s.deleted}:s),i)
+}
+el('split').onclick=()=>splitAt()
+el('discard').onclick=()=>{
+  const c=clips[selected]
+  if(c?.cuts)toggleCut(c,c.choice??0)
+}
+el('undo').onclick=()=>{
+  const c=clips[selected],prev=c?.history?.pop()
+  if(prev)changeCuts(c,prev,0,true)
+}
+el('applyCuts').onclick=async()=>{
+  if(busy||!clips.length)return
+  const h=input('headCut').valueAsNumber,t=input('tailCut').valueAsNumber
+  const jobs=clips.slice()
+  const planned:Segment[][]=[]
+  const panels=document.querySelectorAll<HTMLElement>('aside,main,footer')
+  busy=true
+  panels.forEach(p=>p.inert=true)
+  update()
+  try{
+    for(const c of jobs){
+      status('检查时长 · '+c.name)
+      const {duration}=await metadata(c.url)
+      initCuts(c,duration)
+      planned.push(edges(duration,h,t))
+    }
+    jobs.forEach((c,i)=>changeCuts(c,planned[i]))
+    status('已套用到 '+jobs.length+' 个视频')
+  }catch(e){status(jobs[planned.length]?.name+' · '+e)}
+  finally{busy=false;panels.forEach(p=>p.inert=false);update()}
+}
+
+const thumbnails=new Map<string,string>()
+let thumbQueue=Promise.resolve()
+function thumbnail(c:Clip,t:number,node:HTMLElement){
+  const key=c.key+'@'+t
+  const show=(url:string)=>node.style.backgroundImage='url("'+url+'")'
+  const cached=thumbnails.get(key)
+  if(cached)return show(cached)
+  thumbQueue=thumbQueue.then(async()=>{
+    if(!node.isConnected)return
+    let url=thumbnails.get(key)
+    if(!url){
+      if(c.path)url=await invoke<string>('thumbnail',{path:c.path,t})
+      else{
+        const v=document.createElement('video')
+        try{
+          await new Promise<void>((resolve,reject)=>{
+            const timer=setTimeout(reject,10000)
+            v.onseeked=()=>{clearTimeout(timer);resolve()}
+            v.onerror=()=>{clearTimeout(timer);reject()}
+            v.onloadedmetadata=()=>v.currentTime=t
+            v.src=c.url
+          })
+          const img=document.createElement('canvas')
+          img.width=144;img.height=80
+          img.getContext('2d')!.drawImage(v,0,0,144,80)
+          url=img.toDataURL('image/jpeg')
+        }finally{v.removeAttribute('src');v.load()}
+      }
+      if(thumbnails.size>=160)thumbnails.delete(thumbnails.keys().next().value!)
+      thumbnails.set(key,url)
+    }
+    show(url)
+  }).catch(e=>console.warn('缩略图读取失败',e))
+}
+const track=el('strip')
+let scrubPointer:number|undefined
+function scrub(e:PointerEvent){
+  const c=clips[selected],parts=c?.cuts
+  if(!ready||busy||!parts)return
+  const rect=track.getBoundingClientRect()
+  const t=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width))*video.duration
+  video.currentTime=t
+  const index=parts.findIndex(s=>t<s.b)
+  const choice=index<0?parts.length-1:index
+  if(c.choice!==choice||e.type==='pointerdown'){
+    c.choice=choice
+    renderCuts()
+    if(page===3)el('segments').children[choice].scrollIntoView({block:'nearest'})
+  }
+  moveHead()
+}
+track.onpointerdown=e=>{
+  if(!ready||busy||e.button!==0||scrubPointer!==undefined||
+    (e.target as Element).closest('.headSplit'))return
+  track.setPointerCapture(e.pointerId)
+  scrubPointer=e.pointerId
+  video.pause()
+  scrub(e)
+}
+track.onpointermove=e=>{
+  if(e.pointerId===scrubPointer)scrub(e)
+}
+track.onpointerup=e=>{
+  if(e.pointerId===scrubPointer){
+    scrub(e)
+    scrubPointer=undefined
+  }
+}
+track.onpointercancel=track.onlostpointercapture=e=>{
+  if(e.pointerId===scrubPointer)scrubPointer=undefined
+}
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Delete'||page!==3||busy||!ready||e.repeat||e.isComposing||
+    e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey)return
+  const target=e.target
+  if(target instanceof HTMLElement&&(target.isContentEditable||
+    target.closest('input,textarea,select,[role="textbox"]')))return
+  const c=clips[selected],i=c?.choice??0
+  if(c?.cuts?.[i]&&!c.cuts[i].deleted){
+    e.preventDefault()
+    toggleCut(c,i)
+  }
+})
+function moveHead(){
+  const head=el('strip').querySelector('i')
+  seekBar.style.setProperty('--played',(ready?video.currentTime/video.duration*100:0)+'%')
+  if(head&&ready)head.style.left=video.currentTime/video.duration*100+'%'
+}
+function renderCuts(){
+  const strip=el('strip'),list=el('segments'),c=clips[selected]
+  strip.replaceChildren()
+  moveHead()
+  list.replaceChildren()
+  el('kept').textContent=''
+  input('undo').disabled=!c?.history?.length
+  input('split').disabled=input('discard').disabled=!ready
+  if(!ready||!c?.cuts)return
+  estimate()
+  const parts=c.cuts,d=video.duration,choice=c.choice??0
+  el('kept').textContent='保留 '+stamp(timeline(parts).length).replace(',','.')
+  el('discard').textContent=parts[choice].deleted?'恢复选中':'删除选中'
+  const ticks=Math.max(1,Math.min(8,Math.floor(strip.clientWidth/76)))
+  for(let i=0;i<=ticks;i++){
+    const tick=document.createElement('span')
+    tick.textContent=time(d*i/ticks)
+    tick.style.left=100*i/ticks+'%'
+    tick.style.transform='translateX('+(-100*i/ticks)+'%)'
+    strip.append(tick)
+  }
+  parts.forEach((s,i)=>{
+    const row=document.createElement('div')
+    row.className='pair'+(s.deleted?' deleted':'')
+    const label=[s.a,s.b].map(t=>stamp(t).replace(/^00:/,'').replace(',','.')).join(' – ')
+    const selectPart=(t:number)=>{
+      video.pause()
+      video.currentTime=t
+      c.choice=i
+      if(page!==3)switchPage(3)
+      renderCuts()
+      list.children[i].scrollIntoView({block:'nearest'})
+    }
+    const tile=document.createElement('button')
+    tile.title=label
+    tile.style.width=(s.b-s.a)/d*100+'%'
+    tile.classList.toggle('deleted',!!s.deleted)
+    tile.classList.toggle('active',choice===i)
+    tile.onclick=e=>{if(e.detail===0)selectPart(s.a)}
+    strip.append(tile)
+    thumbnail(c,(s.a+s.b)/2,tile)
+    function action(text:string,title:string,run:()=>void){
+      const b=document.createElement('button')
+      b.textContent=text;b.title=title;b.onclick=run
+      row.append(b)
+      return b
+    }
+    action(label,label,()=>selectPart(s.a)).classList.toggle('active',choice===i)
+    action('✂','在播放头分割此段',()=>splitAt(i))
+    action(s.deleted?'恢复':'✕',s.deleted?'恢复':'删除',()=>toggleCut(c,i))
+    list.append(row)
+  })
+  const head=document.createElement('i')
+  const scissors=document.createElement('button')
+  scissors.className='headSplit'
+  scissors.title='在播放头处分割'
+  scissors.setAttribute('aria-label',scissors.title)
+  scissors.textContent='✂'
+  scissors.onclick=()=>splitAt()
+  head.append(scissors)
+  strip.append(head)
+  moveHead()
+}
+renderCuts()

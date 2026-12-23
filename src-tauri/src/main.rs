@@ -85,7 +85,7 @@ fn export_conflict(outputs: Vec<PathBuf>) -> Result<Option<PathBuf>, String> {
 
 #[tauri::command]
 async fn export_video(app: tauri::AppHandle, input: PathBuf, output: PathBuf, overlays: Vec<Overlay>,
-    masks: Vec<Mask>, subtitle: Option<Subtitle>, quality: String, rate: u32)
+    cuts: Vec<[f64; 2]>, masks: Vec<Mask>, subtitle: Option<Subtitle>, quality: String, rate: u32)
     -> Result<(), String>
 {
     if !input.is_absolute() || !input.is_file() || !output.is_absolute()
@@ -104,6 +104,40 @@ async fn export_video(app: tauri::AppHandle, input: PathBuf, output: PathBuf, ov
     let mut images = Vec::new();
     let mut filters = Vec::new();
     let mut source = String::from("0:v:0");
+    let mut audio_map = "0:a?";
+    let mut audio_codec = "copy";
+    if !cuts.is_empty() {
+        // Probe stream presence without encoding. Silent inputs need a video-only concat.
+        let probe = app.shell().sidecar("ffmpeg").map_err(|e| e.to_string())?
+            .args(["-nostdin", "-v", "error", "-i"]).arg(&input)
+            .args(["-map","0:a:0","-t","0","-c","copy","-f","null","-"])
+            .output().await.map_err(|e| e.to_string())?;
+        let audio = probe.status.success();
+        if !audio && !String::from_utf8_lossy(&probe.stderr).contains("matches no streams") {
+            return Err(String::from_utf8_lossy(&probe.stderr).into_owned());
+        }
+        let mut inputs = String::new();
+        let mut previous = 0.0;
+        for (i, &[a,b]) in cuts.iter().enumerate() {
+            if a < previous || b <= a || !b.is_finite() || !a.is_finite() {
+                return Err("无效的裁剪片段".into());
+            }
+            previous = b;
+            filters.push(format!("[0:v:0]trim=start={a}:end={b},setpts=PTS-STARTPTS[cut{i}]"));
+            inputs.push_str(&format!("[cut{i}]"));
+            if audio {
+                filters.push(format!("[0:a:0]atrim=start={a}:end={b},asetpts=PTS-STARTPTS[sound{i}]"));
+                inputs.push_str(&format!("[sound{i}]"));
+            }
+        }
+        let outputs = if audio {
+            audio_map = "[joined_audio]";
+            audio_codec = "aac";
+            "1[joined][joined_audio]"
+        } else { "0[joined]" };
+        filters.push(format!("{inputs}concat=n={}:v=1:a={outputs}", cuts.len()));
+        source = "joined".into();
+    }
     for (i, mask) in masks.into_iter().enumerate() {
         let Mask {x,y,w,h,effect,fill,ranges} = mask;
         let when = enable(&ranges);
@@ -182,7 +216,7 @@ async fn export_video(app: tauri::AppHandle, input: PathBuf, output: PathBuf, ov
             cmd = cmd.arg("-i").arg(image);
         }
         cmd = cmd.args(["-filter_complex", graph.as_str(),
-                   "-map", mapping.as_str(), "-map", "0:a?", "-c:a", "copy",
+                   "-map", mapping.as_str(), "-map", audio_map, "-c:a", audio_codec,
                    "-pix_fmt", "yuv420p", "-c:v", codec]);
         cmd = match codec {
             "h264_nvenc" => cmd.args(["-preset", nv]),
@@ -322,11 +356,28 @@ async fn find_subtitle(path: PathBuf) -> Option<(String, String)> {
     }).await.ok().flatten()
 }
 
+#[tauri::command]
+async fn thumbnail(app: tauri::AppHandle, path: PathBuf, t: f64) -> Result<String,String> {
+    if !path.is_absolute() || !path.is_file() || !t.is_finite() || t < 0.0 {
+        return Err("无效的抽帧参数".into());
+    }
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let file = dir.path().join("thumb.jpg");
+    let result = app.shell().sidecar("ffmpeg").map_err(|e| e.to_string())?
+        .args(["-nostdin","-v","error","-ss"]).arg(t.to_string()).arg("-i").arg(path)
+        .args(["-frames:v","1","-vf","scale=144:80","-threads","1"]).arg(&file)
+        .output().await.map_err(|e| e.to_string())?;
+    if !result.status.success() {
+        return Err(String::from_utf8_lossy(&result.stderr).into_owned());
+    }
+    Ok(format!("data:image/jpeg;base64,{}", STANDARD.encode(fs::read(file).map_err(|e| e.to_string())?)))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
-        .invoke_handler(tauri::generate_handler![find_subtitle, scan_videos, watermark_image, video_size, export_conflict, export_video, save_presets, open_export_folder])
+        .invoke_handler(tauri::generate_handler![thumbnail, find_subtitle, scan_videos, watermark_image, video_size, export_conflict, export_video, save_presets, open_export_folder])
         .run(tauri::generate_context!())
         .expect("启动映印失败");
 }

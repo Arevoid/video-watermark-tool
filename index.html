@@ -18,10 +18,21 @@
 <button id="empty"><svg width="64" height="56" viewBox="0 0 64 56" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="52" height="44" rx="8"/><path d="M6 17H58M17 6L24 17M33 6L40 17M28 26V41L40 33Z"/></svg>拖放视频到这里<small>或点击选择本地文件</small></button>
 <div id="frame" hidden><video playsinline></video><canvas></canvas></div>
 </section>
-<nav><button id="play" disabled aria-label="播放或暂停">▶</button><span id="now">00:00</span><div id="timeline"><div id="bands"></div><input id="seek" aria-label="进度" type="range" value="0" max="1" step="any" disabled></div><span id="end">00:00</span></nav>
+<nav><button id="play" disabled aria-label="播放或暂停">▶</button><span id="now">00:00</span><div id="timeline"><div id="bands" hidden></div><div id="playhead"><b title="拖动定位"></b></div></div><span id="end">00:00</span></nav>
+<div id="strip"></div>
 </main>
 <aside id="props">
-<div class="tabs" id="pages"><button class="active">加水印</button><button>去水印</button><button>字幕</button></div>
+<div class="tabs" id="pages"><button class="active">加水印</button><button>去水印</button><button>字幕</button><button>裁剪</button></div>
+<section id="trimPage" hidden>
+<h3>片段列表 <small id="kept"></small></h3>
+<div id="segments"></div>
+<button id="split">✂ 在播放头分割</button>
+<div class="pair"><button id="discard">删除选中</button><button id="undo">↶ 撤销</button></div>
+<h3>批量统一裁</h3>
+<div class="pair"><label>片头裁（秒）<input type="number" id="headCut" min="0" step="0.1" value="0"></label><label>片尾裁（秒）<input type="number" id="tailCut" min="0" step="0.1" value="0"></label></div>
+<button id="applyCuts">套用到全部视频</button>
+<small>替换各视频的裁剪，可分别微调或撤销。</small>
+</section>
 <button hidden id="warning" title="关闭提示"></button>
 <section id="addPage">
 <label title="关闭即清除该视频的独立设置">仅此视频独立编辑<input type="checkbox" id="local" disabled></label>
@@ -36,12 +47,13 @@
 <div class="format"><select title="字体" id="font"><option value="Microsoft YaHei">微软雅黑</option><option value="SimSun">宋体</option><option value="SimHei">黑体</option><option>Arial</option><option>Georgia</option></select><input title="字号" type="number" min="1" max="999" id="size"><input title="文字颜色" type="color" id="color">
 <button title="粗体" id="bold">B</button><button title="斜体" id="italic">I</button><button title="下划线" id="underline">U</button></div>
 </div><details><summary>高级</summary><div class="pair" id="outlineRow"><span>描边 px</span><input aria-label="描边宽度" id="border" type="number" min="0" max="50"><input aria-label="描边颜色" id="ink" type="color"></div><div class="pair"><label>X %<input id="x" type="number" min="0" max="100" step="any"></label><label>Y %<input id="y" type="number" min="0" max="100" step="any"></label></div></details>
-<h3>显示时段</h3><div class="pair"><button id="all">全程</button><button id="partial" title="在进度条上方拖选">指定时段</button></div>
-<small id="hint">选择指定时段后，在进度条上方拖选</small><div id="ranges"></div></div></section>
+<h3>显示时段</h3><div class="pair"><button id="all">全程</button><button id="partial" title="在进度条空白处拖选">指定时段</button></div>
+<small id="hint">进度条空白处拖选时段，拖动橙色播放头定位</small><div id="ranges"></div></div></section>
 <section id="removePage" hidden><h3>遮盖区域</h3><div id="regions"></div><button id="box">＋ 在画面上框选</button>
 <div id="region">
+<output id="regionSize" style="font-size:12px;font-variant-numeric:tabular-nums"></output>
 <h3>遮盖效果</h3><div class="pair"><select id="effect"><option value="blur">模糊</option><option value="pixel">像素化</option><option value="solid">纯色块</option></select><input type="color" id="fill"></div>
-<h3>显示时段</h3><small>进度条拖选时段 · 留空全程</small><div id="times"></div>
+<h3>显示时段</h3><small>进度条空白处拖选时段 · 留空全程</small><div id="times"></div>
 <div class="pair"><button id="interval" title="添加时段">＋ ◷</button></div></div></section>
 <section id="subPage" hidden><h3>字幕文件</h3><div class="pair"><input hidden type="file" accept=".ass,.srt" id="subfile" multiple><button id="subpick">导入 SRT / ASS</button><button class="icon" title="移除字幕" id="clearSub">×</button></div>
 <label id="original"><input type="checkbox" id="keep"> 保留 ASS 原样式（预览仅示意）</label>
