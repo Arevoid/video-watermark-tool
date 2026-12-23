@@ -66,7 +66,7 @@ fieldset:disabled{opacity:.45}
 .pair.chosen{box-shadow:-3px 0 var(--accent);padding-left:5px}
 #times input{margin:0}
 footer{gap:9px;padding:0 12px}
-#bitrate{font-size:11px}
+#metadata{font-size:11px}
 #quality{font-size:12px}
 #bands{cursor:crosshair;background:#292e39;border-radius:4px}
 #bands::after{content:"";position:absolute;left:var(--play,0%);top:0;height:30px;width:2px;pointer-events:none;background:var(--accent);z-index:3}
@@ -84,10 +84,10 @@ body{grid-template-columns:190px minmax(0,1fr) 340px}
 }
 #clearList{float:right;width:auto;height:auto;padding:3px 8px;margin-left:10px;font-size:12px}
 #props>*{flex:none}
-#props :is(section,#editor,#layers,#typeStyle,#region,#style,#bottom,#times,#ranges,.sliders){
+#props :is(section,#editor,#layers,#regions,#typeStyle,#region,#style,#bottom,#times,#ranges,.sliders){
   display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:8px
 }
-#props :is(#layers,#times,#ranges):empty{display:none}
+#props :is(#layers,#regions,#times,#ranges):empty{display:none}
 #props .pair,#pages,#modes,.presetHead{display:flex;align-items:center;gap:8px}
 #props :is(label,small,span,summary,h3){font-size:12px;color:#a6afc1;margin:0}
 #props h3{font-weight:500;letter-spacing:1.5px;line-height:16px}
@@ -103,26 +103,27 @@ body{grid-template-columns:190px minmax(0,1fr) 340px}
 #pages button{border:0;background:transparent;border-radius:7px}
 #pages button.active{background:var(--accent);color:#10241f;font-weight:700}
 #props #addPage{grid-auto-rows:max-content}
-#props #layers{grid-auto-rows:minmax(44px,max-content);overflow:visible}
-#layers .pair{padding:9px 10px;border:1px solid var(--edge);border-radius:10px;background:var(--surface)}
-#layers .pair.active{border-color:var(--accent);background:#203937}
-#props #layers :is(button,input){background:transparent;border:none;padding:0;height:24px;border-radius:4px}
-#props #layers .icon{flex-basis:24px;font-size:17px}
-#layers input{flex:1}
-#layers button:first-child,#subpick{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#props #modes button{width:38px;height:38px;font-size:19px}
-#props input[type=range]{height:18px;padding:0 8px;border:none}
-#props :is(#motion,#outlineRow){gap:var(--field-gap)}
-#props :is(#motion,#outlineRow)>span{flex:0 0 var(--label-width)}
-#speed{flex:1}
-#velocity,#direction{flex:0 0 64px}
-#anchors{display:grid;grid-template-columns:repeat(3,34px);gap:8px}
-#props #anchors button{height:26px;border-radius:7px;color:#80899b}
-#anchors button:before{content:"";display:block;margin:auto;width:7px;height:7px;background:currentColor;border-radius:50%}
-#props #anchors button.active{color:var(--accent)}
+#props :is(#layers,#regions){grid-auto-rows:minmax(44px,max-content);overflow:visible}
+:is(#layers,#regions) .pair{padding:9px 10px;border:1px solid var(--edge);border-radius:10px;background:var(--surface)}
+:is(#layers,#regions) .pair.active{border-color:var(--accent);background:#203937}
+#props :is(#layers,#regions) :is(button,input){background:transparent;border:none;padding:0;height:24px;border-radius:4px}
+#props :is(#layers,#regions) .icon{flex-basis:24px;font-size:17px}
+:is(#layers,#regions) input{flex:1}
+:is(#layers,#regions) button:first-child,#subpick{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#props #modes button{display:flex;align-items:center;justify-content:center;padding:0;width:38px;height:38px;font-size:19px}
+#modes button svg{display:block;margin:0;color:inherit}
+#props #outlineRow{gap:var(--field-gap)}
+#outlineRow>span{flex:0 0 var(--label-width)}
 .sliders{flex:1;min-width:0}
-#props .sliders input{grid-column:1/-1}
-.sliders output{justify-self:end}
+#props .sliderRow{display:flex;align-items:center;gap:8px;min-width:0}
+.sliderRow label{flex:0 0 40px}
+#props .sliderRow input[type=range]{flex:1;min-width:0;height:18px;padding:0;border:none}
+#props .sliderRow :is(output,#velocity){
+  flex:0 0 46px;height:32px;padding:0 2px;text-align:center;line-height:30px;
+  font-size:12px;background:var(--surface);border:1px solid var(--edge);border-radius:9px
+}
+#velocity{appearance:textfield}
+#velocity::-webkit-inner-spin-button{appearance:none}
 .format{display:grid;align-items:center;gap:8px;grid-template-columns:minmax(0,1fr) 44px 30px repeat(3,32px)}
 #props #size::-webkit-inner-spin-button{appearance:none}
 #props input[type=color]{padding:2px;width:30px;height:30px;flex:none;cursor:pointer}
@@ -140,9 +141,9 @@ body{grid-template-columns:190px minmax(0,1fr) 340px}
 }
 #props :is(#style,details) .pair:has(label){gap:var(--field-gap)}
 #props :is(#style,details) .pair label{flex:1}
-#props :is(#original,#bottom label){display:flex;align-items:center;gap:var(--field-gap)}
+#props :is(#original,#addPage>label){display:flex;align-items:center;gap:var(--field-gap)}
 #props #keep{width:16px;height:16px;flex:none}
-#props #bottom label{justify-content:space-between}
+#props #addPage>label{justify-content:space-between}
 #bottom{border-top:1px solid var(--edge);padding-top:14px}
 .presetHead{justify-content:space-between;align-items:flex-start}
 #props #naming button{flex:0 0 100px}
@@ -156,3 +157,6 @@ body{grid-template-columns:190px minmax(0,1fr) 340px}
 #props #font{padding-inline:2px;font-size:12px}
 #props #velocity::-webkit-inner-spin-button{appearance:none}
 #props details button{white-space:nowrap}
+
+footer small{border:0;flex:none;line-height:1.55}
+#estimate{color:#e2e6ef}

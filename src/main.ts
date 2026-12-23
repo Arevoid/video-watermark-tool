@@ -50,7 +50,7 @@ function select(i:number){
   if(busy)return
   if(selected>=0)persist()
   ready=false
-  el('bitrate').textContent='源码率 —'
+  estimate()
   el('bands').style.setProperty('--play','0%')
   input('seek').value='0'
   selected=i
@@ -132,7 +132,7 @@ function resetSelection(){
   bands.style.setProperty('--play','0%')
   el('empty').hidden=false
   el('info').textContent=''
-  el('bitrate').textContent='源码率 —'
+  estimate()
   el('now').textContent=el('end').textContent='00:00'
   input('seek').value='0'
   status('')
@@ -173,6 +173,17 @@ if(desktop){
   window.ondrop=e=>{e.preventDefault();el('drop').hidden=true;add(Array.from(e.dataTransfer!.files))}
 }
 const time=(s:number)=>[Math.floor(s/60),Math.floor(s%60)].map(n=>String(n).padStart(2,'0')).join(':')
+function estimate(){
+  const bytes=clips[selected]?.bytes
+  const source=ready&&bytes?(bytes/1e6).toFixed(2)+' MB':'—'
+  const quality=input('quality').value
+  const rate=input('rate').valueAsNumber
+  const bands:Record<string,number[]>={high:[8000,16000],balanced:[4000,8000],fast:[2000,4000]}
+  const rates=bands[quality]??(input('rate').value&&input('rate').validity.valid?[rate*.9,rate*1.1]:[])
+  const sizes=rates.map(r=>Math.max(.01,+(video.duration*r/8000).toFixed(2)))
+  el('estimate').textContent=source+' ➜ '+(ready&&sizes.length?'约 '+sizes.join('–')+' MB':'—')
+  el('metadata').textContent=ready?'MP4 · '+canvas.width+'×'+canvas.height+' · '+time(video.duration):'MP4 · — · —'
+}
 video.onloadedmetadata=()=>{
   canvas.width=video.videoWidth
   canvas.height=video.videoHeight
@@ -181,9 +192,10 @@ video.onloadedmetadata=()=>{
   paintBands()
   const clip=clips[selected]
   const size=clip.path?invoke<number>('video_size',{path:clip.path}):Promise.resolve(clip.bytes)
+  estimate()
   size.then(bytes=>{
-    if(bytes&&clip===clips[selected]&&video.duration)
-      el('bitrate').textContent='源约 '+Math.round(bytes*.008/video.duration)+' kbps（含音频）'
+    clip.bytes=bytes
+    if(clip===clips[selected])estimate()
   }).catch(()=>{})
 
   el('frame').hidden=false
@@ -212,7 +224,7 @@ video.ontimeupdate=()=>{
 input('seek').oninput=()=>video.currentTime=input('seek').valueAsNumber*video.duration
 
 const ctx=canvas.getContext('2d')!
-let hits:{index:number,x:number,y:number,w:number,h:number}[]=[]
+let hits:{index:number,x:number,y:number,w:number,h:number,scale:number}[]=[]
 function draw(){
   if(!ready)return
   const {width,height}=canvas,t=video.currentTime
@@ -224,13 +236,53 @@ function draw(){
     ctx.strokeRect(draft.x,draft.y,draft.w,draft.h)
   }
   hits=[]
-  for(const l of layers(marks,width,height)){
+  for(const l of layers(marks,width,height,clips[selected])){
     if(!l||l.ranges.length&&!l.ranges.some(([a,b])=>t>=a&&t<=b))continue
     const x=coordinate(l.x,t),y=coordinate(l.y,t)
     ctx.drawImage(l.tile,x,y)
-    hits.unshift({index:l.index,x,y,w:l.tile.width,h:l.tile.height})
+    hits.unshift({index:l.index,scale:l.scale,x,y,w:l.tile.width,h:l.tile.height})
+  }
+  if(page===1&&region){
+    const {x,y,w,h}=region
+    ctx.save()
+    ctx.strokeStyle='#73e3c3'
+    ctx.lineWidth=2*pixel()
+    ctx.strokeRect(x*width,y*height,w*width,h*height)
+    ctx.restore()
+  }
+  const hit=selection()
+  if(hit){
+    ctx.save()
+    ctx.lineWidth=pixel()
+    ctx.strokeStyle='#73e3c3'
+    ctx.fillStyle='#ffffff'
+    ctx.strokeRect(hit.x,hit.y,hit.w,hit.h)
+    const r=4*pixel()
+    for(const {x,y} of corners(hit)){
+      ctx.fillRect(x-r,y-r,2*r,2*r)
+      ctx.strokeRect(x-r,y-r,2*r,2*r)
+    }
+    ctx.restore()
   }
 }
+type Hit=typeof hits[number]
+const pixel=()=>canvas.width/Math.max(1,canvas.getBoundingClientRect().width)
+const selection=()=>page===0?hits.find(h=>h.index===index):undefined
+function corners(h:Hit){
+  return [0,1,2,3].map(i=>{
+    const sx=i&1?1:-1,sy=i&2?1:-1
+    return {sx,sy,x:h.x+(sx>0?h.w:0),y:h.y+(sy>0?h.h:0)}
+  })
+}
+function handle(x:number,y:number){
+  const hit=selection()
+  if(!hit)return
+  const distance=(c:{x:number,y:number})=>Math.hypot(x-c.x,y-c.y)
+  const corner=corners(hit).sort((a,b)=>distance(a)-distance(b))[0]
+  if(distance(corner)<=9*pixel())return corner
+}
+let resize:((e:PointerEvent)=>void)|undefined
+canvas.onlostpointercapture=()=>resize=undefined
 let frame=0
 function animate(){
   draw()
@@ -250,6 +302,36 @@ canvas.onpointerdown=e=>{
     canvas.setPointerCapture(e.pointerId)
     return
   }
+  const corner=handle(x,y)
+  const box=selection()
+  if(corner&&box){
+    video.pause()
+    const {sx,sy}=corner
+    const {w,h,scale}=box
+    const {stretch}=mark
+    const ax=corner.x-sx*w,ay=corner.y-sy*h
+    resize=ev=>{
+      const [px,py]=point(ev)
+      const fx=1+sx*(px-x)/w,fy=1+sy*(py-y)/h
+      const factor=(fx*w*w+fy*h*h)/(w*w+h*h)
+      const maxX=mark.mode!=='static'?canvas.width/w:(sx>0?canvas.width-ax:ax)/w
+      const maxY=mark.mode!=='static'?canvas.height/h:(sy>0?canvas.height-ay:ay)/h
+      const limit=ev.shiftKey?maxX:Math.min(maxX,maxY)
+      mark.scale=Math.max(.05,Math.min(3,scale*limit,scale*(ev.shiftKey?fx:factor)))
+      mark.stretch=ev.shiftKey?Math.max(.01,Math.min(100,stretch*Math.max(1/h,Math.min(maxY,fy))*scale/mark.scale)):stretch
+      if(mark.mode==='static'){
+        const tile=layers([mark],canvas.width,canvas.height)[0]!.tile
+        mark.x=Math.max(0,ax-(sx<0?tile.width:0))/canvas.width
+        mark.y=Math.max(0,ay-(sy<0?tile.height:0))/canvas.height
+        positionFields()
+      }
+      input('zoom').value=String(Math.round(mark.scale*100))
+      el('zoomValue').textContent=input('zoom').value+'%'
+      draw()
+    }
+    canvas.setPointerCapture(e.pointerId)
+    return
+  }
   const hit=hits.find(h=>x>=h.x&&x<h.x+h.w&&y>=h.y&&y<h.y+h.h)
   if(!hit)return
   switchPage(0)
@@ -260,7 +342,13 @@ canvas.onpointerdown=e=>{
   canvas.setPointerCapture(e.pointerId)
 }
 canvas.onpointermove=e=>{
-  if(!canvas.hasPointerCapture(e.pointerId))return
+  if(!canvas.hasPointerCapture(e.pointerId)){
+    const [x,y]=point(e)
+    const c=handle(x,y)
+    canvas.style.cursor=c?(c.sx===c.sy?'nwse-resize':'nesw-resize'):''
+    return
+  }
+  if(resize)return resize(e)
   if(draft){
     const [x,y]=point(e)
     draft.w=Math.min(canvas.width,Math.max(0,x))-draft.x
@@ -282,34 +370,20 @@ for(const k of decorations)el(k).onclick=()=>{
   el(k).classList.toggle('active',mark[k])
   draw()
 }
-'左上 中上 右上 左中 居中 右中 左下 中下 右下'.split(' ').forEach((name,i)=>{
-  const btn=document.createElement('button')
-  btn.title=name
-  btn.setAttribute('aria-label',name)
-  btn.onclick=()=>{
-    if(!ready)return status('请先加载视频')
-    const {width,height}=canvas
-    const tile=layers([mark],width,height)[0]?.tile
-    if(!tile)return status('请先设置水印内容')
-    function align(space:number,pos:number){
-      const margin=Math.min(space/2,Math.min(width,height)*.03)
-      return [margin,space/2,space-margin][pos]
-    }
-    mark.x=align(width-tile.width,i%3)/width
-    mark.y=align(height-tile.height,Math.floor(i/3))/height
-    positionFields(i)
-    draw()
-  }
-  el('anchors').append(btn)
-})
-function positionFields(selected=-1){
-  Array.from(el('anchors').children).forEach((b,i)=>b.classList.toggle('active',i===selected))
+function positionFields(){
   for(const k of ['x','y'] as const)input(k).value=String(+(mark[k]*100).toFixed(3))
 }
 Array.from(el('mode').children).forEach((option,i)=>{
   const button=document.createElement('button')
   button.title=option.textContent!
-  button.textContent='◎↔↕⤡⤢'[i]
+  if(option.getAttribute('value')==='bounce'){
+    button.setAttribute('aria-label',button.title)
+    button.innerHTML=`<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+      <rect x="2" y="2" width="20" height="20" rx="2"/>
+      <path d="M5 11L10 18L16 7" stroke-linejoin="round" stroke-linecap="round"/>
+      <rect x="14" y="5" width="5" height="5" fill="currentColor" stroke="none"/>
+    </svg>`
+  }else button.textContent='◎↔↕⤢'[i]
   button.onclick=()=>{
     mark.mode=(option as HTMLOptionElement).value
     directions()
@@ -321,10 +395,9 @@ function directions(){
   input('velocity').value=String(mark.speed)
   Array.from(el('modes').children).forEach((b,i)=>b.classList.toggle('active',(el('mode').children[i] as HTMLOptionElement).value===mark.mode))
   const mode=mark.mode
-  for(const b of el('anchors').querySelectorAll('button'))b.disabled=mode!=='static'
   input('speed').disabled=input('velocity').disabled=mode==='static'
-  input('direction').hidden=mode==='static'
-  if(mode==='static')return
+  input('direction').hidden=mode==='static'||mode==='bounce'
+  if(input('direction').hidden)return
   const options=mode==='horizontal'?['向右','向左']:mode==='vertical'?['向下','向上']:['右下','左下','右上','左上']
   const values=mode==='vertical'?['++','+-']:['++','-+','+-','--']
   const select=input('direction')
@@ -504,12 +577,8 @@ input('local').onchange=()=>{
   state(selected)
   edit(index)
 }
-function renderLayers(){
-  el('layers').replaceChildren(...marks.map((m,i)=>{
-    const row=document.createElement('div')
-    row.className='pair'+(i===index?' active':'')
-    const name=m.type==='text'?m.text||'文字':m.filename||'图片'
-    function action(icon:string,title:string,run:()=>void){
+function rowActions(row:HTMLElement){
+  return function action(icon:string,title:string,run:()=>void){
       const button=document.createElement('button')
       button.textContent=icon
       button.title=title
@@ -517,6 +586,13 @@ function renderLayers(){
       if(row.childElementCount)button.className='icon'
       row.append(button)
     }
+}
+function renderLayers(){
+  el('layers').replaceChildren(...marks.map((m,i)=>{
+    const row=document.createElement('div')
+    row.className='pair'+(i===index?' active':'')
+    const name=m.type==='text'?m.text||'文字':m.filename||'图片'
+    const action=rowActions(row)
     if(m.type==='text'){
       const icon=document.createElement('strong')
       icon.textContent='T'
@@ -552,9 +628,6 @@ el('editor').oninput=e=>{
     field.onchange=()=>field.value=String(mark.speed)
   }
   if(id==='direction')mark.direction=field.value
-  if(['x','y','zoom','font','size','border'].includes(id)){
-    for(const b of el('anchors').querySelectorAll('.active'))b.classList.remove('active')
-  }
   if(id==='ink'||id==='font'||id==='color')mark[id]=field.value
   if(id==='zoom'||id==='alpha'){
     el(id+'Value').textContent=field.value+'%'
@@ -705,7 +778,7 @@ async function run(batch:boolean){
         })
         const quality=input('quality').value
         const rate=quality==='custom'?input('rate').valueAsNumber:8000
-        if(!Number.isInteger(rate)||rate<1||rate>500000)throw Error('码率范围为 1–500000 kbps')
+        if(!Number.isInteger(rate)||rate<1||rate>500000)throw Error('码率范围为 1–500000 千比特每秒')
         off=await listen<[string,number]>('export-progress',({payload:[codec,seconds]})=>{
           const pct=Math.min(99,Math.floor(seconds/duration*100))
           progress.value=(done*100+pct)/jobs.length
@@ -758,22 +831,38 @@ canvas.onpointerup=()=>{
 }
 function showRegion(i=0){
   region=effects.regions[i]
-  input('regions').replaceChildren(...effects.regions.map((_,j)=>new Option('区域 '+(j+1),String(j))))
-  input('regions').value=String(i)
-  el('regions').hidden=el('region').hidden=!region
+  const items=effects.regions
+  el('regions').replaceChildren(...items.map((item,j)=>{
+    const row=document.createElement('div')
+    row.className='pair'+(i===j?' active':'')
+    const action=rowActions(row)
+    const name='区域 '+(j+1)
+    action(name,name,()=>showRegion(j))
+    row.onclick=e=>{if(e.target===row)showRegion(j)}
+    action('⧉','复制区域',()=>{
+      items.push(structuredClone(item))
+      showRegion(items.length-1)
+    })
+    action('🗑︎','删除区域',()=>{
+      items.splice(j,1)
+      showRegion(j<i?i-1:Math.min(i,items.length-1))
+    })
+    return row
+  }))
+  el('region').hidden=!region
+  el('regions').children[i]?.scrollIntoView({block:'nearest'})
+  draw()
   if(!region)return paintBands('times')
   input('effect').value=region.effect
   input('fill').value=region.fill
   input('fill').hidden=region.effect!=='solid'
   ranges(region.ranges,'times')
 }
-input('regions').onchange=()=>showRegion(+input('regions').value)
 for(const key of ['effect','fill'] as const)input(key).oninput=()=>{
   region![key]=input(key).value
   input('fill').hidden=region!.effect!=='solid'
   draw()
 }
-el('erase').onclick=()=>{effects.regions.splice(+input('regions').value,1);showRegion();draw()}
 el('interval').onclick=()=>addRange(region!.ranges,'times')
 input('family').innerHTML=input('font').innerHTML
 function syncStyle(){
@@ -814,7 +903,11 @@ input('subfile').onchange=async()=>{
     }catch(e){report(e)}
   }
 }
-input('quality').onchange=()=>el('rateBox').hidden=input('quality').value!=='custom'
+input('quality').onchange=()=>{
+  el('rateBox').hidden=input('quality').value!=='custom'
+  estimate()
+}
+input('rate').oninput=estimate
 video.onloadeddata=draw
 refresh()
 edit(0)

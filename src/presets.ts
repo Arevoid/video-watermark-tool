@@ -22,12 +22,12 @@ export function validate(p:Preset){
   }else{
     check(p.kind==='marks'&&Array.isArray(p.marks)&&Array.isArray(p.regions))
     for(const m of p.marks){
-      for(const key of ['bold','italic','underline','border','ink'] as const)
+      for(const key of ['bold','italic','underline','border','ink','stretch'] as const)
         if(!(key in m))Object.assign(m,{[key]:createMark()[key]})
       check(within(m.border,0,50)&&color(m.ink))
       check(Object.entries(createMark()).every(([k,v])=>k==='image'||typeof m[k as keyof Mark]===typeof v))
       check(['text','image'].includes(m.type)&&color(m.color)&&within(m.x)&&within(m.y)&&
-        within(m.scale,.05,3)&&within(m.opacity)&&within(m.speed,1,10000)&&within(m.size,1,999)&&
+        within(m.stretch,.01,100)&&within(m.scale,.05,3)&&within(m.opacity)&&within(m.speed,1,10000)&&within(m.size,1,999)&&
         ['static','bounce','horizontal','vertical','diagonal'].includes(m.mode)&&
         /^[+-]{2}$/.test(m.direction)&&times(m.ranges))
       check(m.image===undefined||typeof m.image==='string'&&/^data:image\/(png|jpeg|webp);base64,/i.test(m.image))

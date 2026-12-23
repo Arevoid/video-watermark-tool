@@ -24,12 +24,13 @@
 <div class="tabs" id="pages"><button class="active">加水印</button><button>去水印</button><button>字幕</button></div>
 <button hidden id="warning" title="关闭提示"></button>
 <section id="addPage">
+<label title="关闭即清除该视频的独立设置">仅此视频独立编辑<input type="checkbox" id="local" disabled></label>
 <h3>水印列表</h3><div id="layers"></div>
 <div class="pair"><button id="newImage">＋ 图片</button><button id="new">＋ 文字</button></div>
 <div id="editor">
 <h3>运动</h3><div id="modes"></div>
-<label hidden><select id="mode"><option value="static">静态 · 可拖动</option><option value="horizontal">横向滚动</option><option value="vertical">纵向滚动</option><option value="diagonal">斜向滚动</option><option value="bounce">边框弹跳</option></select></label><div id="motion" class="pair"><span>速度</span><input title="速度（像素/秒）" type="range" id="speed" min="1" max="10000"><input type="number" title="速度（像素/秒）" id="velocity" min="1" max="10000"><select title="方向" id="direction"></select></div>
-<h3>位置 · 大小</h3><div class="pair"><div id="anchors"></div><div class="sliders"><label>大小 <output id="zoomValue">100%</output><input type="range" min="5" max="300" value="100" id="zoom"></label><label>透明度 <output id="alphaValue">20%</output><input type="range" value="20" id="alpha"></label></div></div>
+<label hidden><select id="mode"><option value="static">静态 · 可拖动</option><option value="horizontal">横向滚动</option><option value="vertical">纵向滚动</option><option value="diagonal">斜向滚动</option><option value="bounce">边框弹跳</option></select></label><div id="motion" class="sliderRow"><label for="speed">速度</label><input title="速度（像素/秒）" type="range" id="speed" min="1" max="10000"><input type="number" title="速度（像素/秒）" id="velocity" min="1" max="10000"></div><select title="方向" id="direction"></select>
+<div class="pair"><div class="sliders"><div class="sliderRow"><label for="zoom">大小</label><input type="range" min="5" max="300" value="100" id="zoom"><output id="zoomValue">100%</output></div><div class="sliderRow"><label for="alpha">透明度</label><input type="range" value="20" id="alpha"><output id="alphaValue">20%</output></div></div></div>
 <div id="imageBox" hidden><button id="pick">选择水印图片</button><input hidden type="file" accept="image/png,image/jpeg,image/webp" id="picture"></div>
 <div id="typeStyle"><h3>文字样式</h3>
 <div class="format"><select title="字体" id="font"><option value="Microsoft YaHei">微软雅黑</option><option value="SimSun">宋体</option><option value="SimHei">黑体</option><option>Arial</option><option>Georgia</option></select><input title="字号" type="number" min="1" max="999" id="size"><input title="文字颜色" type="color" id="color">
@@ -37,11 +38,11 @@
 </div><details><summary>高级</summary><div class="pair" id="outlineRow"><span>描边 px</span><input aria-label="描边宽度" id="border" type="number" min="0" max="50"><input aria-label="描边颜色" id="ink" type="color"></div><div class="pair"><label>X %<input id="x" type="number" min="0" max="100" step="any"></label><label>Y %<input id="y" type="number" min="0" max="100" step="any"></label></div></details>
 <h3>显示时段</h3><div class="pair"><button id="all">全程</button><button id="partial" title="在进度条上方拖选">指定时段</button></div>
 <small id="hint">选择指定时段后，在进度条上方拖选</small><div id="ranges"></div></div></section>
-<section id="removePage" hidden><h3>遮盖区域</h3><button id="box">＋ 在画面上框选</button>
-<select id="regions"></select><div id="region">
+<section id="removePage" hidden><h3>遮盖区域</h3><div id="regions"></div><button id="box">＋ 在画面上框选</button>
+<div id="region">
 <h3>遮盖效果</h3><div class="pair"><select id="effect"><option value="blur">模糊</option><option value="pixel">像素化</option><option value="solid">纯色块</option></select><input type="color" id="fill"></div>
 <h3>显示时段</h3><small>进度条拖选时段 · 留空全程</small><div id="times"></div>
-<div class="pair"><button id="interval" title="添加时段">＋ ◷</button><button id="erase" title="删除区域">🗑</button></div></div></section>
+<div class="pair"><button id="interval" title="添加时段">＋ ◷</button></div></div></section>
 <section id="subPage" hidden><h3>字幕文件</h3><div class="pair"><input hidden type="file" accept=".ass,.srt" id="subfile" multiple><button id="subpick">导入 SRT / ASS</button><button class="icon" title="移除字幕" id="clearSub">×</button></div>
 <label id="original"><input type="checkbox" id="keep"> 保留 ASS 原样式（预览仅示意）</label>
 <fieldset id="style"><h3>字幕样式</h3>
@@ -57,9 +58,9 @@
 </div>
 <input hidden type="file" id="json" accept=".json">
 <div hidden class="pair" id="naming"><input id="title" placeholder="预设名称"><button id="savePreset">保存同名覆盖</button></div>
-<label title="关闭即清除该视频的独立设置">仅此视频独立编辑<input type="checkbox" id="local" disabled></label></div>
+</div>
 </aside>
 <div hidden id="drop">松开导入视频或文件夹</div>
-<footer><small>MP4 · 原分辨率 / 帧率<br><span id="bitrate">源码率 —</span></small><select id="quality"><option value="high">高质量 ≈ 接近原文件体积</option><option selected value="balanced">均衡 · 体积明显变小，画质损失小</option><option value="fast">快速 · 最快，体积最小</option><option value="custom">自定义码率</option></select><label hidden id="rateBox"><input type="number" min="1" max="500000" id="rate" value="8000"> kbps</label><span id="status" role="status"></span><progress hidden max="100"></progress><button id="batch" disabled>批量导出</button><button id="export" disabled>导出 MP4</button><button id="openExport" title="打开导出文件夹" aria-label="打开导出文件夹"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 19V5a1 1 0 0 1 1-1h6l2 3h9a1 1 0 0 1 1 1v3M2 19l3-8h18l-3 8Z"/></svg></button></footer>
+<footer><small><span id="estimate">— ➜ —</span><br><span id="metadata">MP4 · — · —</span></small><select aria-label="画质" id="quality"><option value="high">高质量</option><option selected value="balanced">均衡</option><option value="fast">快速</option><option value="custom">自定义</option></select><label hidden id="rateBox"><input type="number" min="1" max="500000" id="rate" aria-label="码率（千比特每秒）" title="码率（千比特每秒）" value="8000"></label><span id="status" role="status"></span><progress hidden max="100"></progress><button id="batch" disabled>批量导出</button><button id="export" disabled>导出 MP4</button><button id="openExport" title="打开导出文件夹" aria-label="打开导出文件夹"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 19V5a1 1 0 0 1 1-1h6l2 3h9a1 1 0 0 1 1 1v3M2 19l3-8h18l-3 8Z"/></svg></button></footer>
 <script type="module" src="/src/main.ts"></script>
 </body></html>
